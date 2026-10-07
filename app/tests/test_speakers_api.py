@@ -251,3 +251,98 @@ def test_name_queues_notion_republish_for_a_json_only_meeting(state):
 
     queued = list((state / "relabel_queue").glob("*.json"))
     assert [json.loads(q.read_text())["recording_id"] for q in queued] == ["rec1"]
+
+
+def test_destination_defaults_to_notion_like_the_worker(state):
+    """Regression: speakers_api parsed config.json itself and defaulted the
+    destination to "local", while AppConfig — what the worker loads — defaults
+    it to "notion". With no config.json (the real install shape) both defaults
+    applied at once and the two disagreed, so the Notion re-publish after a
+    rename was skipped and the page kept the old name forever."""
+    from plaud_worker.appconfig import AppConfig
+
+    assert not (state / "config.json").exists()
+    assert sp._destination() == "notion"
+    assert sp._destination() == AppConfig().destination
+
+
+def test_a_corrupt_config_degrades_to_defaults(state):
+    (state / "config.json").write_text("{not json")
+
+    assert sp._destination() == "notion"
+    assert sp._naming_enabled() is True
+
+
+def test_name_queues_notion_republish_with_no_config_json(state):
+    """The same assertion as the config.json-seeded test above, minus the file.
+    That seeding is exactly what hid the default mismatch from the test suite."""
+    _seed_meeting(state, "rec1")
+    _seed_meeting_json(state, "rec1", "Guest 1")
+    assert not (state / "config.json").exists()
+    c = _client(state)
+
+    c.post("/api/meetings/rec1/speakers/SPEAKER_01/name", json={"name": "Rajeev"})
+
+    queued = list((state / "relabel_queue").glob("*.json"))
+    assert [json.loads(q.read_text())["recording_id"] for q in queued] == ["rec1"]
+
+
+def _seed_summary_meeting(state, rid, speaker):
+    """A meeting whose generated summary names the speaker in its prose."""
+    from plaud_worker.models import Meeting, TranscriptTurn, Attendee, Section, ActionItem
+    d = state / "meetings"
+    d.mkdir(parents=True, exist_ok=True)
+    m = Meeting(
+        recording_id=rid, title="T",
+        recorded_at=datetime(2026, 6, 2, tzinfo=timezone.utc),
+        overview=[f"**{speaker}** relayed the plan.", "Nothing about anyone else."],
+        sections=[Section(heading=f"{speaker} on MIS", bullets=[f"{speaker} said it is scattered."])],
+        action_items=[ActionItem(owner=speaker, task=f"{speaker}: Update sir",
+                                 description=f"Work with {speaker} to document it.")],
+        attendees=[Attendee(speaker)],
+        transcript=[TranscriptTurn(speaker, "we never rewrite what was actually said")],
+    )
+    (d / f"{rid}.json").write_text(json.dumps(m.to_dict()))
+    return d / f"{rid}.json"
+
+
+def test_rename_rewrites_the_summary_prose_too(state):
+    """Regression: only transcript/attendees were relabelled, so the published
+    page ended up half-renamed — a Sonia transcript under a Guest 1 summary."""
+    _seed_meeting(state, "rec1")
+    mj = _seed_summary_meeting(state, "rec1", "Guest 1")
+    c = _client(state)
+
+    c.post("/api/meetings/rec1/speakers/SPEAKER_01/name", json={"name": "Sonia", "scope": "one"})
+
+    got = json.loads(mj.read_text())
+    assert "Guest 1" not in json.dumps(got["overview"])
+    assert "Guest 1" not in json.dumps(got["sections"])
+    assert "Guest 1" not in json.dumps(got["action_items"])
+    assert got["action_items"][0]["owner"] == "Sonia"
+    assert "Sonia" in got["sections"][0]["heading"]
+
+
+def test_rename_leaves_verbatim_transcript_text_alone(state):
+    """A real-name rename must not edit what someone actually said."""
+    _seed_meeting(state, "rec1")
+    mj = _seed_summary_meeting(state, "rec1", "Guest 1")
+    got_before = json.loads(mj.read_text())["transcript"][0]["text"]
+    c = _client(state)
+
+    c.post("/api/meetings/rec1/speakers/SPEAKER_01/name", json={"name": "Sonia", "scope": "one"})
+
+    assert json.loads(mj.read_text())["transcript"][0]["text"] == got_before
+
+
+def test_word_boundary_keeps_guest_1_out_of_guest_10(state):
+    _seed_meeting(state, "rec1")
+    mj = _seed_summary_meeting(state, "rec1", "Guest 1")
+    m = json.loads(mj.read_text())
+    m["overview"] = ["Guest 1 and Guest 10 both spoke."]
+    mj.write_text(json.dumps(m))
+    c = _client(state)
+
+    c.post("/api/meetings/rec1/speakers/SPEAKER_01/name", json={"name": "Sonia", "scope": "one"})
+
+    assert json.loads(mj.read_text())["overview"] == ["Sonia and Guest 10 both spoke."]

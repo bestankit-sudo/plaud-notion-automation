@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from fastapi.responses import FileResponse
 
 from app.paths import audio_dir, state_dir
+from plaud_worker.appconfig import AppConfig
 from plaud_worker.meeting_store import load_meeting, save_meeting
 from plaud_worker.naming import load_diar, load_or_reconstruct, load_labelmap, write_labelmap
 from plaud_worker.voiceprints import VoiceprintStore
@@ -32,24 +33,30 @@ def _vp_store() -> VoiceprintStore:
     return VoiceprintStore(state_dir() / "voiceprints.db")
 
 
+def _app_config() -> AppConfig:
+    """Read state/config.json through AppConfig — the one source of truth.
+
+    This module used to parse that file itself and default `destination` to
+    "local" when it was missing, but AppConfig defaults it to "notion". On an
+    install with no config.json (the shape here) both defaults applied at once:
+    the worker published to Notion while this module believed it was local, so
+    the Notion re-publish after a rename was silently skipped and the page kept
+    showing the old name. Delegating means the two can never disagree again.
+
+    A corrupt file still degrades to defaults rather than 500-ing the viewer.
+    """
+    try:
+        return AppConfig.load(state_dir())
+    except (ValueError, OSError):
+        return AppConfig()
+
+
 def _naming_enabled() -> bool:
-    cfg = state_dir() / "config.json"
-    if cfg.exists():
-        try:
-            return bool(json.loads(cfg.read_text()).get("speaker_naming_enabled", True))
-        except (ValueError, OSError):
-            return True
-    return True
+    return bool(_app_config().speaker_naming_enabled)
 
 
 def _destination() -> str:
-    cfg = state_dir() / "config.json"
-    if cfg.exists():
-        try:
-            return str(json.loads(cfg.read_text()).get("destination", "local"))
-        except (ValueError, OSError):
-            return "local"
-    return "local"
+    return str(_app_config().destination)
 
 
 def _enqueue_notion(rid: str) -> None:
@@ -277,6 +284,28 @@ def _apply_relabel(rid: str, old: str, name: str) -> None:
             seen.add(a.name)
             deduped.append(a)
     m.attendees = deduped
+
+    # The generated summary names the speaker in its prose too ("Guest 1 said
+    # ...", "Guest 1: Update sir on findings"). Nothing rewrote that, so a rename
+    # left the page contradicting itself: a Sonia transcript under a Guest 1
+    # summary, half-renamed in front of the reader.
+    #
+    # Verbatim transcript text is deliberately NOT rewritten. A synthetic label
+    # cannot occur in real speech, and for a real-name rename ("Rajeev" ->
+    # "Rajeev Kumar") editing what someone actually said would be corruption.
+    # \b keeps "Guest 1" from matching inside "Guest 10".
+    sub = re.compile(rf"\b{re.escape(old)}\b").sub
+    m.title = sub(name, m.title)
+    m.overview = [sub(name, b) for b in m.overview]
+    for sec in m.sections:
+        sec.heading = sub(name, sec.heading)
+        sec.bullets = [sub(name, b) for b in sec.bullets]
+    for ai in m.action_items:
+        if ai.owner == old:
+            ai.owner = name
+        ai.task = sub(name, ai.task)
+        ai.description = sub(name, ai.description)
+
     rel = os.path.basename(m.audio_path) if m.audio_path else f"{rid}.mp3"
     save_meeting(state_dir(), m, audio_rel_path=rel)
 
@@ -332,8 +361,14 @@ def name_speaker(rid: str, label: str, body: _NameBody) -> dict:
         if old_display != name and _destination() == "notion":
             _enqueue_notion(rid)
     if scope == "all":
+        # Resolve the state dir and destination NOW, not inside the thread. The
+        # thread outlives the request, and under pytest it outlives the fixture
+        # that points WORKER_STATE_DIR at a tmp dir — a late state_dir() then
+        # resolved to the real install and the backfill enqueued "rec1" into the
+        # live relabel queue.
+        sd, to_notion = state_dir(), _destination() == "notion"
         threading.Thread(
-            target=lambda: _backfill(name, state_dir(), enqueue_notion=_destination() == "notion"),
+            target=lambda: _backfill(name, sd, enqueue_notion=to_notion),
             daemon=True,
         ).start()
     return {"ok": True, "enrolled": not already, "name": name}
