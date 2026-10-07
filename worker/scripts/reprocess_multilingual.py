@@ -6,6 +6,10 @@ so each speaker's turns keep their original language (Chinese / Hindi / English)
 Monolingual meetings are left untouched (their single-pass transcript is correct).
 Pages are updated in place via the ledger — no duplicates.
 
+Takes the run lock for the whole pass (detection re-decodes audio and the
+re-render goes back through MLX), so the 30-minute launchd tick cannot start a
+second pipeline on top of it.
+
     PYTHONPATH=src .venv/bin/python scripts/reprocess_multilingual.py
 """
 
@@ -23,6 +27,7 @@ from plaud_worker.ledger import Ledger
 from plaud_worker.notion import NotionWriter
 from plaud_worker.pipeline import process_recording
 from plaud_worker.riffado import RiffadoClient
+from plaud_worker.runlock import AlreadyRunning, run_lock
 from plaud_worker.voiceprints import VoiceprintStore
 
 MIN_DUR_S = 60
@@ -47,6 +52,15 @@ def _is_ml(s: Settings, rid: str) -> bool:
 
 def main() -> None:
     s = Settings.load()
+    try:
+        with run_lock(s.state_dir):
+            _run(s)
+    except AlreadyRunning as e:
+        # Loud, not silent: a human is watching this one, unlike the launchd run.
+        raise SystemExit(f"{e} — not starting a second pipeline")
+
+
+def _run(s: Settings) -> None:
     skip = s.skip_recordings()
     store = VoiceprintStore(s.state_dir / "voiceprints.db")
     ledger = Ledger(s.state_dir / "ledger.db")
