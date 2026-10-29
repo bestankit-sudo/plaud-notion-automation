@@ -14,7 +14,8 @@ from collections import Counter
 
 from plaud_worker.config import Settings
 from plaud_worker.diarize import diarize, label_segments
-from plaud_worker.riffado import RiffadoClient
+from plaud_worker.ledger import Ledger
+from plaud_worker.plaud import PlaudClient
 from plaud_worker.transcribe import transcribe
 
 DEFAULT_REC = "uVS3dxeRFbeyn0zeDB27J"  # the ~3-min clip already cached
@@ -30,8 +31,10 @@ def main() -> None:
     audio_dir.mkdir(parents=True, exist_ok=True)
     dest = audio_dir / f"{rid}.mp3"
     if not dest.exists():
-        with RiffadoClient(s.riffado_base_url, s.riffado_api_key) as r:
-            r.download_audio(rid, str(dest))
+        ledger = Ledger(s.state_dir / "ledger.db")
+        with PlaudClient() as r:
+            r.download_audio(ledger.source_id_for(rid), str(dest))
+        ledger.close()
     print(f"recording: {rid}")
 
     t0 = time.time()

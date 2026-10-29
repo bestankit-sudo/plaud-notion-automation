@@ -19,7 +19,7 @@ from plaud_worker.config import Settings
 from plaud_worker.ledger import Ledger
 from plaud_worker.notion import NotionWriter
 from plaud_worker.pipeline import process_recording
-from plaud_worker.riffado import RiffadoClient
+from plaud_worker.plaud import PlaudClient
 from plaud_worker.runlock import AlreadyRunning, run_lock
 from plaud_worker.voiceprints import VoiceprintStore
 
@@ -42,8 +42,9 @@ def _run(s: Settings) -> None:
     ledger = Ledger(s.state_dir / "ledger.db")
 
     skip = s.skip_recordings()
-    with RiffadoClient(s.riffado_base_url, s.riffado_api_key) as r:
-        recs = list(r.list_recordings())
+    with PlaudClient() as r:
+        # by ledger key, so back-catalog meetings keep their Riffado-era id
+        recs = [dict(x, id=ledger.key_for(x["id"])) for x in r.list_recordings()]
 
     todo = [
         rec for rec in recs

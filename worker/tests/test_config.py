@@ -12,7 +12,7 @@ def isolated_env(monkeypatch, tmp_path):
     monkeypatch.setattr(config_mod, "SHARED_SECRETS", tmp_path / "nope-secrets.env")
     monkeypatch.setattr(config_mod, "WORKER_ENV", tmp_path / "nope.env")
     for var in [
-        "NOTION_TOKEN", "NOTION_TEST_PARENT_PAGE_ID", "NOTION_PARENT_PAGE_ID",
+        "NOTION_TOKEN", "NOTION_TOKEN_MEETINGS", "NOTION_TEST_PARENT_PAGE_ID", "NOTION_PARENT_PAGE_ID",
         "OPENAI_API_KEY_PERSONAL", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
     ]:
         monkeypatch.delenv(var, raising=False)
@@ -63,6 +63,20 @@ def test_notion_happy_path(isolated_env, monkeypatch):
     assert s.notion_parent_page_id == "page-xyz"
     assert s.anthropic_api_key == "ak-test"
     assert s.summarizer_model == "claude-opus-4-8"
+
+
+def test_notion_meetings_token_takes_precedence(isolated_env, monkeypatch):
+    """The meetings-only integration (NOTION_TOKEN_MEETINGS) wins over the
+    full-access NOTION_TOKEN when both are set; NOTION_TOKEN remains the fallback."""
+    _write_appconfig(isolated_env, destination="notion",
+                     summarizer_provider="openai", summarizer_model="gpt-5.5")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("NOTION_PARENT_PAGE_ID", "page-xyz")
+    monkeypatch.setenv("NOTION_TOKEN", "full_tok")
+    monkeypatch.setenv("NOTION_TOKEN_MEETINGS", "meetings_tok")
+    assert Settings.load().notion_token == "meetings_tok"
+    monkeypatch.delenv("NOTION_TOKEN_MEETINGS")
+    assert Settings.load().notion_token == "full_tok"
 
 
 def test_riffado_always_required(isolated_env, monkeypatch):

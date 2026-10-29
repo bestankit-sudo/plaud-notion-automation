@@ -26,7 +26,7 @@ from plaud_worker.diarize import DiarTurn, DiarizationResult
 from plaud_worker.ledger import Ledger
 from plaud_worker.notion import NotionWriter
 from plaud_worker.pipeline import process_recording
-from plaud_worker.riffado import RiffadoClient
+from plaud_worker.plaud import PlaudClient
 from plaud_worker.runlock import AlreadyRunning, run_lock
 from plaud_worker.voiceprints import VoiceprintStore
 
@@ -64,9 +64,10 @@ def _run(s: Settings) -> None:
     skip = s.skip_recordings()
     store = VoiceprintStore(s.state_dir / "voiceprints.db")
     ledger = Ledger(s.state_dir / "ledger.db")
-    with RiffadoClient(s.riffado_base_url, s.riffado_api_key) as r:
+    with PlaudClient() as r:
+        # by ledger key, so back-catalog meetings keep their Riffado-era id
         recs = [
-            rec for rec in r.list_recordings()
+            rec for rec in (dict(x, id=ledger.key_for(x["id"])) for x in r.list_recordings())
             if (rec.get("duration_ms") or 0) / 1000 >= MIN_DUR_S
             and not rec.get("is_trash") and rec["id"] not in skip
         ]

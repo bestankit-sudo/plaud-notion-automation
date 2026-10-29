@@ -1,8 +1,10 @@
-"""launchd entry point: trigger a Riffado sync, then process new recordings.
+"""launchd entry point: process any Plaud recording not yet in Notion.
 
 Runs periodically and on load (boot/login). On a sleeping Mac, launchd defers the
 interval and fires it on wake — so this doubles as the boot/wake catch-up: it
-pulls anything Plaud synced while away, then reconciles it into Notion.
+reads Plaud's cloud directly (via the Plaud MCP server) and reconciles anything
+recorded while away into Notion. There is no sync step any more — Riffado, the
+local mirror this used to poll, was dropped on 2026-10-28.
 
     PYTHONPATH=src .venv/bin/python scripts/sync_and_reconcile.py
 """
@@ -14,10 +16,9 @@ import time
 
 from plaud_worker.config import Settings
 from plaud_worker.notify import clear_crash, notify_crash, notify_failures
+from plaud_worker.plaud import PlaudAuthError
 from plaud_worker.reconcile import reconcile
 from plaud_worker.relabel import drain_relabel_queue
-from plaud_worker.riffado import READY_TIMEOUT_S, wait_until_ready
-from plaud_worker.riffado_auth import make_session, trigger_sync
 from plaud_worker.runlock import AlreadyRunning, run_lock
 
 
@@ -35,31 +36,6 @@ def _drain_and_reconcile(s: Settings):
 def main() -> None:
     s = Settings.load()
 
-    # Riffado goes down for a few minutes whenever Docker Desktop restarts. If
-    # launchd fires us inside that hole, wait it out rather than crashing on the
-    # first API call and paging for something the watchdog is already fixing.
-    if not wait_until_ready(s.riffado_base_url, on_event=_log):
-        _log("riffado unreachable — giving up this run")
-        notify_crash(
-            f"Riffado unreachable at {s.riffado_base_url} after "
-            f"{int(READY_TIMEOUT_S)}s — check Docker/riffado-app",
-            state_dir=s.state_dir,
-            token=s.telegram_bot_token,
-            chat_id=s.telegram_chat_id,
-        )
-        sys.exit(1)
-
-    if s.riffado_admin_email and s.riffado_admin_password:
-        try:
-            client = make_session(s.riffado_base_url, s.riffado_admin_email, s.riffado_admin_password)
-            result = trigger_sync(client)
-            _log(f"sync triggered: {result}")
-            time.sleep(20)  # let downloads settle before reconciling
-        except Exception as e:  # noqa: BLE001
-            _log(f"sync trigger failed (continuing to reconcile): {e}")
-    else:
-        _log("no RIFFADO_ADMIN_* creds set — skipping sync trigger, reconciling existing")
-
     # A manual run that outlives our 30-minute StartInterval must not get a
     # second pipeline started on top of it — that just halves GPU throughput on
     # the same recording. Bail out quietly; the holder is already doing the work.
@@ -69,6 +45,18 @@ def main() -> None:
     except AlreadyRunning as e:
         _log(f"{e} — skipping this run")
         return
+    except PlaudAuthError as e:
+        # The OAuth login the Plaud MCP server keeps has lapsed. Nothing here can
+        # fix that headlessly -- it needs a browser -- so say exactly what to do.
+        _log(f"plaud login lapsed: {e}")
+        notify_crash(
+            "Plaud login expired — in Claude Code (plaudautomation) ask it to log "
+            "in to Plaud and click Authorize, then re-run",
+            state_dir=s.state_dir,
+            token=s.telegram_bot_token,
+            chat_id=s.telegram_chat_id,
+        )
+        sys.exit(1)
     except Exception as e:  # noqa: BLE001 - a dying run must alert, not vanish
         _log(f"run crashed: {type(e).__name__}: {e}")
         notify_crash(

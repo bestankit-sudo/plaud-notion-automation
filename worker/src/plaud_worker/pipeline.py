@@ -15,7 +15,7 @@ from .identify import identify_speakers
 from .ledger import Ledger
 from .models import Attendee, Meeting
 from .naming import display_names
-from .riffado import RiffadoClient
+from .plaud import PlaudClient
 from .summarizers import build_summarizer
 from .transcribe import transcribe_cached
 from .voiceprints import VoiceprintStore
@@ -105,13 +105,16 @@ def process_recording(
     parent_page_id: str | None = None,
     write: bool = True,
 ) -> Meeting:
-    with RiffadoClient(settings.riffado_base_url, settings.riffado_api_key) as r:
-        rec = r.get_recording(rid)
+    # `rid` is the ledger key; for the Riffado-era back catalog Plaud knows the
+    # recording by a different id (see Ledger.source_ids).
+    source_id = ledger.source_id_for(rid)
+    with PlaudClient() as r:
+        rec = r.get_recording(source_id)
         audio_dir = settings.state_dir / "audio"
         audio_dir.mkdir(parents=True, exist_ok=True)
         dest = audio_dir / f"{rid}.mp3"
         if not dest.exists():
-            r.download_audio(rid, str(dest))
+            r.download_audio(source_id, str(dest))
 
     diar = diarize_cached(
         str(dest), settings.hf_token, cache_path=settings.state_dir / "diar_full" / f"{rid}.json"
@@ -144,7 +147,6 @@ def process_recording(
         title=gen_title or rec.get("title") or "Untitled recording",
         recorded_at=recorded_at.astimezone(timezone.utc),
         duration_ms=rec.get("duration_ms"),
-        source_url=f"{settings.riffado_base_url}/recordings/{rid}",
         audio_path=str(dest),
         overview=overview,
         sections=sections,

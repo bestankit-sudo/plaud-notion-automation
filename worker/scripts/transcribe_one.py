@@ -1,4 +1,4 @@
-"""Download one Riffado recording's audio and transcribe it locally (MLX Whisper).
+"""Download one Plaud recording's audio and transcribe it locally (MLX Whisper).
 
 Validates the local-Whisper path on real data: quality + speed on this M1 Pro.
 Pass a recording id, or omit to auto-pick the shortest recording (fast test).
@@ -13,7 +13,8 @@ import time
 from pathlib import Path
 
 from plaud_worker.config import Settings
-from plaud_worker.riffado import RiffadoClient
+from plaud_worker.ledger import Ledger
+from plaud_worker.plaud import PlaudClient
 from plaud_worker.transcribe import transcribe
 
 
@@ -22,20 +23,22 @@ def main() -> None:
     audio_dir = s.state_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
 
-    with RiffadoClient(s.riffado_base_url, s.riffado_api_key) as r:
+    ledger = Ledger(s.state_dir / "ledger.db")
+    with PlaudClient() as r:
         if len(sys.argv) > 1:
-            rec = r.get_recording(sys.argv[1])
+            rec = r.get_recording(ledger.source_id_for(sys.argv[1]))
         else:
             recs = list(r.list_recordings())
             rec = min(recs, key=lambda x: x.get("duration_ms") or 1 << 62)
-        rid = rec["id"]
+        source_id = rec["id"]
+        rid = ledger.key_for(source_id)  # cache files are named by ledger key
         dur_s = round((rec.get("duration_ms") or 0) / 1000)
         print(f"recording: {rid} | {rec.get('title')!r} | {dur_s}s audio")
 
         dest = audio_dir / f"{rid}.mp3"
         if not dest.exists():
             t0 = time.time()
-            r.download_audio(rid, str(dest))
+            r.download_audio(source_id, str(dest))
             print(f"downloaded {dest.stat().st_size} bytes in {time.time()-t0:.1f}s")
         else:
             print(f"using cached audio: {dest}")

@@ -91,7 +91,8 @@ class Settings:
         state_dir.mkdir(parents=True, exist_ok=True)
         app = AppConfig.load(state_dir)
 
-        notion_token = os.getenv("NOTION_TOKEN")
+        # meetings-only integration ("Ankit_Meetings") first, the full one as fallback
+        notion_token = os.getenv("NOTION_TOKEN_MEETINGS") or os.getenv("NOTION_TOKEN")
         parent = (
             os.getenv("NOTION_TEST_PARENT_PAGE_ID")
             or os.getenv("NOTION_PARENT_PAGE_ID")
@@ -101,7 +102,7 @@ class Settings:
         if app.destination == "notion":
             if not notion_token:
                 raise RuntimeError(
-                    "destination=notion requires NOTION_TOKEN in worker/.env"
+                    "destination=notion requires NOTION_TOKEN_MEETINGS (or NOTION_TOKEN) in worker/.env"
                 )
             if not parent:
                 raise RuntimeError(

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from .config import Settings
 from .ledger import Ledger
 from .pipeline import process_recording
-from .riffado import RiffadoClient
+from .plaud import PlaudClient
 from .voiceprints import VoiceprintStore
 
 
@@ -47,14 +47,15 @@ def reconcile(
     report = ReconcileReport()
     skip = settings.skip_recordings()
 
-    with RiffadoClient(settings.riffado_base_url, settings.riffado_api_key) as r:
+    with PlaudClient() as r:
         recordings = list(r.list_recordings())
 
     count = 0
     for rec in recordings:
-        rid = rec["id"]
+        # Back-catalog recordings stay filed under their Riffado-era id.
+        rid = ledger.key_for(rec["id"])
         title = rec.get("title") or rid
-        if rid in skip:
+        if rid in skip or rec["id"] in skip:
             report.skipped_short.append(rid)
             continue
         existing = ledger.get(rid)
