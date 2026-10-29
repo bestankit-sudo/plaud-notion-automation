@@ -1,7 +1,7 @@
 """Pure speaker-naming helpers shared by the worker pipeline AND the credential-free
 viewer. Keep module-level imports heavy-dep-free (the imported modules below only pull
 stdlib+numpy at import time; torch/mlx are lazy inside their functions) so importing
-this never drags the ML/summarizer/riffado stack into the web app."""
+this never drags the ML/summarizer/Plaud stack into the web app."""
 
 from __future__ import annotations
 

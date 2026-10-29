@@ -1,4 +1,4 @@
-# Worker runtime deps (current slice: Riffado read + Notion writer).
+# Worker runtime deps (Notion writer + summarizers; Plaud is read via npx, not pip).
 # The heavy local-ML stack (Whisper + diarization) is in requirements-ml.txt,
 # installed separately when the transcription stage is built.
 httpx>=0.28

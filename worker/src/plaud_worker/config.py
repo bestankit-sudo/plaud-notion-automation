@@ -31,17 +31,8 @@ def _load() -> None:
         load_dotenv(WORKER_ENV, override=True)
 
 
-def _require(name: str) -> str:
-    val = os.getenv(name)
-    if not val:
-        raise RuntimeError(f"Missing required env var: {name}")
-    return val
-
-
 @dataclass(frozen=True)
 class Settings:
-    riffado_base_url: str
-    riffado_api_key: str
     notion_token: str | None
     # Parent Notion page the worker writes meeting child-pages under (chosen in the
     # setup wizard; overridable via NOTION_PARENT_PAGE_ID / NOTION_TEST_PARENT_PAGE_ID).
@@ -50,10 +41,6 @@ class Settings:
     # HuggingFace token — used once to download the (gated) pyannote models;
     # diarization/embedding then run fully locally.
     hf_token: str | None
-    # Riffado admin login — only needed to TRIGGER a sync headlessly
-    # (POST /api/plaud/sync is session-authed). Reconcile works without it.
-    riffado_admin_email: str | None
-    riffado_admin_password: str | None
     # Telegram bot creds for failure alerts (optional — alerts no-op if unset).
     telegram_bot_token: str | None
     telegram_chat_id: str | None
@@ -120,14 +107,10 @@ class Settings:
             raise RuntimeError("summarizer_provider=anthropic requires ANTHROPIC_API_KEY")
 
         return cls(
-            riffado_base_url=_require("RIFFADO_BASE_URL").rstrip("/"),
-            riffado_api_key=_require("RIFFADO_API_KEY"),
             notion_token=notion_token,
             notion_parent_page_id=parent,
             openai_api_key=openai_key,
             hf_token=os.getenv("HF_TOKEN"),
-            riffado_admin_email=os.getenv("RIFFADO_ADMIN_EMAIL"),
-            riffado_admin_password=os.getenv("RIFFADO_ADMIN_PASSWORD"),
             telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN"),
             telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID"),
             state_dir=state_dir,

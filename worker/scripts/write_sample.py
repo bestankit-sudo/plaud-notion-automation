@@ -1,6 +1,6 @@
 """Render ONE sample meeting into the Circleback template on the TEST page.
 
-Uses real metadata (title / recorded_at / duration) from a Riffado recording,
+Uses real metadata (title / recorded_at / duration) from a Plaud recording,
 with stub AI content (overview / sections / action items / attendees / transcript)
 so we can eyeball template fidelity against the real Circleback notes — before
 the transcription + structuring stages exist.

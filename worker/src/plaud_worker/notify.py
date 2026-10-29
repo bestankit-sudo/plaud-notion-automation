@@ -117,7 +117,7 @@ def notify_crash(
     """Alert that the run itself died, deduped on the error string.
 
     reconcile()/drain crash-loop every 30 min while the cause persists (e.g.
-    Riffado container down -> httpx.ConnectError), so this pings once per
+    Plaud MCP server unreachable), so this pings once per
     distinct error, not 48 times a day. A later successful run calls
     clear_crash() so the next outage re-alerts.
     """

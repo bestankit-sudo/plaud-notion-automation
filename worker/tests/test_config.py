@@ -17,8 +17,6 @@ def isolated_env(monkeypatch, tmp_path):
     ]:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("WORKER_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setenv("RIFFADO_BASE_URL", "http://127.0.0.1:3000")
-    monkeypatch.setenv("RIFFADO_API_KEY", "op_test")
     return tmp_path
 
 
@@ -77,12 +75,3 @@ def test_notion_meetings_token_takes_precedence(isolated_env, monkeypatch):
     assert Settings.load().notion_token == "meetings_tok"
     monkeypatch.delenv("NOTION_TOKEN_MEETINGS")
     assert Settings.load().notion_token == "full_tok"
-
-
-def test_riffado_always_required(isolated_env, monkeypatch):
-    _write_appconfig(isolated_env, destination="local",
-                     summarizer_provider="openai", summarizer_model="gpt-5.5")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.delenv("RIFFADO_API_KEY", raising=False)
-    with pytest.raises(RuntimeError, match="RIFFADO_API_KEY"):
-        Settings.load()

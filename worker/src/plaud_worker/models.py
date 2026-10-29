@@ -39,11 +39,11 @@ class Section:
 
 @dataclass
 class Meeting:
-    recording_id: str  # Riffado recording id — idempotency key
+    recording_id: str  # ledger key — idempotency key
     title: str
     recorded_at: datetime
     duration_ms: int | None = None
-    source_url: str | None = None  # link back to the Riffado recording / audio
+    source_url: str | None = None  # the published Notion page, once written
     audio_path: str | None = None  # local mp3 to embed as a playable Notion block
     overview: list[str] = field(default_factory=list)
     sections: list[Section] = field(default_factory=list)

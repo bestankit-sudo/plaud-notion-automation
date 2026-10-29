@@ -29,14 +29,10 @@ def _load_script(name: str):
 
 def _settings(state_dir: Path) -> Settings:
     return Settings(
-        riffado_base_url="http://127.0.0.1:3000",
-        riffado_api_key="k",
         notion_token=None,
         notion_parent_page_id="",
         openai_api_key=None,
         hf_token=None,
-        riffado_admin_email=None,
-        riffado_admin_password=None,
         telegram_bot_token=None,
         telegram_chat_id=None,
         state_dir=state_dir,
@@ -45,7 +41,7 @@ def _settings(state_dir: Path) -> Settings:
 
 @pytest.mark.parametrize("script", ["reprocess_all", "reprocess_multilingual"])
 def test_refuses_to_start_while_another_pipeline_holds_the_lock(script, tmp_path, monkeypatch):
-    """Nothing after the lock may run — no Riffado call, no GPU work. If the lock
+    """Nothing after the lock may run — no Plaud call, no GPU work. If the lock
     were missing, main() would get as far as the network and fail differently."""
     mod = _load_script(script)
     settings = _settings(tmp_path)
