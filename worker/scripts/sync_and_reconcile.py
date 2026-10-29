@@ -50,8 +50,10 @@ def main() -> None:
         # fix that headlessly -- it needs a browser -- so say exactly what to do.
         _log(f"plaud login lapsed: {e}")
         notify_crash(
-            "Plaud login expired — in Claude Code (plaudautomation) ask it to log "
-            "in to Plaud and click Authorize, then re-run",
+            "Plaud login expired — log in to Plaud again: in worker/ run "
+            "`PYTHONPATH=src .venv/bin/python scripts/plaud_login.py` and click "
+            "Authorize in the browser (or use the setup wizard's Connect Plaud), "
+            "then re-run",
             state_dir=s.state_dir,
             token=s.telegram_bot_token,
             chat_id=s.telegram_chat_id,

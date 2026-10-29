@@ -47,6 +47,16 @@ _FAKE = textwrap.dedent(r'''
         if mode == "unauth":
             reply(msg["id"], {"isError": True, "content": [
                 {"type": "text", "text": "Not authenticated. Use the login tool to sign in."}]})
+        elif mode == "unauth-plain":
+            # how get_current_user answers a lapsed login: plain text, no isError
+            reply(msg["id"], {"content": [{"type": "text", "text":
+                "Failed to get user info: Error: Not authenticated. Please login first."}]})
+        elif name == "login":
+            reply(msg["id"], {"content": [
+                {"type": "text", "text": "Successfully authenticated with Plaud!"}]})
+        elif name == "get_current_user":
+            reply(msg["id"], {"content": [{"type": "text", "text": json.dumps(
+                {"id": "u1", "email": "me@example.com", "nickname": "Me"}, indent=2)}]})
         elif name == "list_files":
             size, page = args["page_size"], args["page"]
             chunk = files[(page - 1) * size: page * size]
@@ -142,3 +152,19 @@ def test_download_streams_the_presigned_url(fake_server, tmp_path, monkeypatch):
         c.download_audio(f"f_{3:032x}", str(dest))
     assert fetched == [f"https://audio.example/f_{3:032x}.ogg"]
     assert dest.read_bytes() == b"OggSrest"
+
+
+def test_login_returns_the_servers_plain_text_reply(fake_server):
+    with fake_server() as c:
+        assert c.login() == "Successfully authenticated with Plaud!"
+
+
+def test_current_user_names_the_logged_in_account(fake_server):
+    with fake_server() as c:
+        assert c.current_user()["email"] == "me@example.com"
+
+
+@pytest.mark.parametrize("mode", ["unauth", "unauth-plain"])
+def test_current_user_on_a_lapsed_login_is_an_auth_error(fake_server, mode):
+    with fake_server(mode=mode) as c, pytest.raises(PlaudAuthError, match="Not authenticated"):
+        c.current_user()

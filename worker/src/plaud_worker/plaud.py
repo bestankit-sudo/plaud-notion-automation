@@ -131,6 +131,17 @@ class PlaudClient:
                     fh.write(chunk)
         return dest
 
+    # ---- the login (scripts/plaud_login.py, the wizard's Connect Plaud step) ----
+
+    def current_user(self) -> dict[str, Any]:
+        """The account the stored login belongs to; PlaudAuthError once it lapses."""
+        return self._call("get_current_user", {})
+
+    def login(self) -> str:
+        """Plaud's browser OAuth. The server opens the consent page itself, so
+        this blocks until the user clicks Authorize (or the timeout passes)."""
+        return self._call_text("login", {}).strip()
+
     def _get_file(self, recording_id: str) -> dict[str, Any]:
         return self._call("get_file", {"file_id": recording_id})
 
@@ -200,7 +211,7 @@ class PlaudClient:
                     f"Plaud MCP {method} failed: {text}")
             return msg.get("result") or {}
 
-    def _call(self, tool: str, arguments: dict[str, Any]) -> Any:
+    def _call_text(self, tool: str, arguments: dict[str, Any]) -> str:
         if self._proc is None:
             self._start()
         result = self._request("tools/call", {"name": tool, "arguments": arguments})
@@ -209,10 +220,16 @@ class PlaudClient:
         if result.get("isError"):
             exc = PlaudAuthError if _AUTH_RE.search(text) else PlaudError
             raise exc(f"Plaud {tool} failed: {text.strip()[:300]}")
+        return text
+
+    def _call(self, tool: str, arguments: dict[str, Any]) -> Any:
+        text = self._call_text(tool, arguments)
         try:
             return _unwrap(text)
         except json.JSONDecodeError as e:
-            raise PlaudError(f"Plaud {tool} returned non-JSON: {text.strip()[:200]}") from e
+            # get_current_user reports a lapsed login as plain text, not isError
+            exc = PlaudAuthError if _AUTH_RE.search(text) else PlaudError
+            raise exc(f"Plaud {tool} returned non-JSON: {text.strip()[:200]}") from e
 
     def _tail(self) -> str:
         return "".join(self._stderr).strip()[-500:] or "(no stderr)"
