@@ -1,4 +1,0 @@
-# Never commit real secrets or synced recordings.
-.env
-storage/
-audit/

@@ -41,12 +41,12 @@ cd plaud-notion-automation
 
 `./run` checks you're on an Apple-Silicon Mac, sets up a virtualenv, and opens a **setup wizard** in your browser. The wizard has two steps:
 
-1. **Set up your Mac** — installs the local pipeline (Homebrew, ffmpeg, Python 3.12, the on-device ML stack, Docker + the Riffado sync app, and the background agents). Each step says *why it's needed* and *how*, and skips anything you already have.
+1. **Set up your Mac** — installs the local pipeline (Homebrew, ffmpeg, Python 3.12, Node.js, the on-device ML stack, a one-click Plaud login, and the background agents). Each step says *why it's needed* and *how*, and skips anything you already have.
 2. **Configure** — pick where notes go (**Local** or **Notion**), which **AI** writes the summaries (**OpenAI** or **Claude**, with a cost estimate), and paste your keys. "Test" buttons check each one.
 
-Click **Finish**, and the same URL becomes your **notes dashboard**. From then on it runs itself: every ~30 minutes the worker checks Riffado for new recordings and turns them into notes.
+Click **Finish**, and the same URL becomes your **notes dashboard**. From then on it runs itself: every ~30 minutes the worker checks Plaud for new recordings and turns them into notes.
 
-> The setup steps install real software on your Mac (Homebrew packages, a Docker container, background agents). The wizard streams each install's live log so you can see exactly what runs.
+> The setup steps install real software on your Mac (Homebrew packages, a Python ML environment, background agents). The wizard streams each install's live log so you can see exactly what runs.
 
 ---
 
@@ -66,8 +66,7 @@ It's a bookmarkable dashboard: visit the URL any time to see your latest notes. 
 ```mermaid
 flowchart TD
     P[🎙️ Plaud device] --> PC[☁️ Plaud Cloud]
-    PC -->|device sync| R[(🏠 Riffado · localhost)]
-    R -->|polled every 30 min| W[⚙️ Local Worker]
+    PC -->|polled every 30 min<br/>Plaud's official connector| W[⚙️ Local Worker]
     W --> T[📝 Whisper<br/>transcribe locally · free]
     W --> D[👥 pyannote<br/>who spoke when]
     D --> V[🔊 Voiceprint match<br/>attach real names]
@@ -77,7 +76,7 @@ flowchart TD
 
     classDef local fill:#eaf7ea,stroke:#3a9d3a,color:#143;
     classDef ext fill:#fdeceb,stroke:#c0392b,color:#411;
-    class R,W,T,D,V,N local;
+    class W,T,D,V,N local;
     class P,PC,O ext;
 ```
 
@@ -88,14 +87,14 @@ flowchart TD
 ## 🧠 How it works, in plain English
 
 1. **🎙️ You record** a meeting on your Plaud device.
-2. **☁️ Plaud syncs** the recording to **Riffado**, a self-hosted app running locally on your Mac (the only third party in the chain, and unavoidable with Plaud).
-3. **⏰ Every 30 minutes** a background agent wakes up and asks Riffado, "anything new?"
+2. **☁️ Plaud syncs** the recording to its own cloud (the only third party in the chain, and unavoidable with Plaud).
+3. **⏰ Every 30 minutes** a background agent wakes up and asks Plaud, through Plaud's official connector, "anything new?" — and downloads any new audio to your Mac.
 4. **📝 Transcribe** — new audio is transcribed *on your Mac* with Whisper. **Nothing is uploaded to transcribe, and it costs nothing.**
 5. **👥 Figure out who spoke** — the audio is split into speakers, and each voice is matched against your private **voiceprint library** to attach real names (or `Guest N` if it's not confident).
 6. **🤖 Summarize** — the labeled transcript *text* goes to the AI you chose (OpenAI or Claude), which writes a **title**, **overview**, **topic sections**, and **action items** (always in English).
 7. **📄 Publish** — a note is created in Notion or your local app, with the attendees, the full transcript, and the **recording you can play back**.
 
-As long as your Mac is on, notes appear by themselves — usually within ~30 minutes of a recording reaching Riffado.
+As long as your Mac is on, notes appear by themselves — usually within ~30 minutes of a recording reaching Plaud's cloud.
 
 ---
 
@@ -128,18 +127,18 @@ The whole point: **sensitive data stays on the machine**, with narrow, deliberat
 | 👥 Diarization / speaker matching | Local pyannote | ❌ Never |
 | 📝 Transcript **text** | Your AI (OpenAI/Claude), for the summary | ✅ *The one egress for summaries* |
 | 📎 Recording **audio** | Notion (embedded, playable) | ✅ *Only if you choose the **Notion** destination* |
-| 🗂️ Recordings, keys, logs | — | ❌ Never to Riffado's author or anyone else |
+| 🗂️ Keys, logs, processed-ledger | Local files | ❌ Never |
 
 - Choose the **Local** destination and **nothing but the transcript text** ever leaves (for the AI summary); the audio and everything else stay on `127.0.0.1`.
-- **Riffado is read-only to us**, and its maintainer receives nothing.
-- **Plaud Cloud** is the one unavoidable third party (it's how the device syncs at all).
+- **Plaud is read-only to us** — the worker only lists recordings and downloads their audio; it never changes anything in your Plaud account.
+- **Plaud Cloud** is the one unavoidable third party (it's how the device syncs at all). Your Plaud login is kept on this Mac, in `~/.plaud/`.
 - The web app binds to `127.0.0.1`; secrets are written to `worker/.env` at `chmod 600` and are never committed.
 
 ---
 
 ## 👥 Who's talking — speaker identification (voiceprint-only)
 
-Riffado's transcript has **no speaker labels**, so naming people is ours to do — **without any calendar or call-history access**.
+We transcribe and diarize ourselves, so naming people is ours to do — **without any calendar or call-history access**.
 
 ```mermaid
 flowchart LR
@@ -167,13 +166,12 @@ flowchart LR
 
 ## ⏰ When it runs (automation)
 
-Driven by a **`launchd` agent** (`com.plaudautomation`). It is **polling, not push** — Plaud/Riffado never notify us; the agent checks on a timer.
+Driven by a **`launchd` agent** (`com.plaudautomation`). It is **polling, not push** — Plaud never notifies us; the agent checks on a timer.
 
 ```mermaid
 flowchart LR
-    A([⏰ every 30 min<br/>+ login / wake]) --> B[1 · Tell Riffado<br/>to sync from Plaud]
-    B --> C[⏳ wait ~20s]
-    C --> D{2 · Any new<br/>recordings?}
+    A([⏰ every 30 min<br/>+ login / wake]) --> B[1 · List your<br/>recordings in Plaud]
+    B --> D{2 · Any new<br/>recordings?}
     D -->|yes| E[run the full<br/>pipeline → note]
     D -->|no| F([💤 log & sleep])
     E --> F
@@ -186,9 +184,10 @@ flowchart LR
 - **Logs:** `worker/state/automation.log`.
 
 > [!IMPORTANT]
-> **Two caveats on "fully automated":**
+> **Three caveats on "fully automated":**
 > - 🖥️ The agents only run while **this Mac is on and awake** (user LaunchAgents, not a server). Powered off ⇒ nothing runs until it's back, then it catches up.
-> - 🔁 The **Plaud device → Riffado** hop is Plaud's *own* sync, not ours. A recording must reach Riffado before we can touch it; everything after that is automatic.
+> - 🔁 The **Plaud device → Plaud Cloud** hop is Plaud's *own* sync, not ours. A recording must reach Plaud's cloud before we can touch it; everything after that is automatic.
+> - 🔑 The **Plaud login** lasts about a week between uses. If it lapses, runs stop with a "Plaud login expired" alert; reconnect with the wizard's **Connect Plaud** (or `worker/scripts/plaud_login.py`).
 
 ---
 
@@ -211,7 +210,7 @@ flowchart LR
 | Section | Source |
 |---|---|
 | 📎 Embedded / playable audio | the recording's mp3 (uploaded to Notion, or served locally) |
-| Title, Date/Time/Duration | **AI title** + Riffado `recorded_at`, `duration_ms` |
+| Title, Date/Time/Duration | **AI title** + the recording's start time and duration from Plaud |
 | Overview, Topics, Action Items | your AI over the speaker-labeled transcript |
 | Action-item **owner** | local voiceprint identification (else blank, never `null`) |
 | Attendees + transcript labels | local Whisper diarization + voiceprint match |
@@ -229,26 +228,25 @@ Transcription (MLX Whisper) and diarization (pyannote) are the slow stages. Ever
 ## 🧾 Reference
 
 <details>
-<summary><b>✅ Verified Riffado facts (<code>openplaud/openplaud</code>)</b></summary>
+<summary><b>🔌 How the worker reads Plaud</b></summary>
 
-> **Version floor: run ≥ 0.5.5.** 0.5.4/0.5.3 ship a rate-limiter bug that crashes every `/api/v1/*` request — fixed in 0.5.5. We deploy **0.5.6**. Hardened, local-only config lives in [`deploy/riffado/`](deploy/riffado/).
+The worker runs Plaud's official MCP server, [`@plaud-ai/mcp`](https://www.npmjs.com/package/@plaud-ai/mcp) (pinned in `worker/src/plaud_worker/plaud.py`), with `npx` and talks to it over stdio.
 
-| Claim | Status |
+| What | How |
 |---|---|
-| Self-hosted, Docker Compose, AGPL-3.0 | ✅ |
-| Supports Plaud Note / Note Pro / NotePin | ✅ |
-| Syncs from Plaud cloud (email-OTP auth, AES-256-GCM at rest) | ✅ |
-| Read-only `GET /api/v1/recordings`, `/[id]`, `/transcript`, `/audio` (`Bearer op_…`) | ✅ |
-| Transcript includes speaker/diarization data | ❌ text only → we diarize ourselves |
-| Headless sync | ✅ server-side `POST /api/plaud/sync`, driven from `launchd` |
+| List recordings | `list_files` (paged; Plaud leaves out trashed recordings) |
+| Fetch one recording + audio | `get_file` → a short-lived download URL for the audio (Ogg Opus) |
+| Log in | `login` opens Plaud's Authorize page in your browser; tokens are saved in `~/.plaud/` and refreshed automatically |
+| Check the login | `get_current_user` (`plaud_login.py --check`, and the wizard's Connect Plaud status) |
+| Transcript / speakers | Not used — we transcribe and diarize locally |
 
-Sources: [openplaud/openplaud](https://github.com/openplaud/openplaud) · [openplaud.com](https://openplaud.com/).
+Recordings processed before the switch from Riffado (Oct 2026) keep their old id as the ledger key; `ledger.source_ids` maps their Plaud id to it, so they are never processed twice.
 </details>
 
 <details>
 <summary><b>🔐 Design decisions</b></summary>
 
-- **Sync layer:** self-hosted Riffado, driven headless via `POST /api/plaud/sync`.
+- **Sync layer:** Plaud's official MCP connector (`@plaud-ai/mcp`), read-only — list recordings, download audio.
 - **Transcription:** local Whisper on Apple Silicon (MLX `large-v3`); pyannote diarization.
 - **Identification:** voiceprint-only (no calendar), multi-prototype matching at cosine ≥ 0.75, precision-first.
 - **Language:** transcript in the original spoken language (per-block for Chinese-heavy meetings); summaries always English.
@@ -261,9 +259,9 @@ Sources: [openplaud/openplaud](https://github.com/openplaud/openplaud) · [openp
 <details>
 <summary><b>📦 Scope (in / out)</b></summary>
 
-**In scope** — self-host Riffado locally; poll its read-only API on a 30-min timer; transcribe locally with Whisper; diarize + identify via the local voiceprint library; summarize with your chosen AI; write one idempotent note per recording (Notion or local); a local web app to read notes and name speakers.
+**In scope** — read recordings from Plaud through its official connector on a 30-min timer; transcribe locally with Whisper; diarize + identify via the local voiceprint library; summarize with your chosen AI; write one idempotent note per recording (Notion or local); a local web app to read notes and name speakers.
 
-**Out of scope** — anything after the note is written, Plaud hardware/consent policy, hosting Riffado publicly, S3/SMTP/webhooks-to-third-parties.
+**Out of scope** — anything after the note is written, Plaud hardware/consent policy, S3/SMTP/webhooks-to-third-parties.
 </details>
 
 ---
@@ -274,8 +272,8 @@ Sources: [openplaud/openplaud](https://github.com/openplaud/openplaud) · [openp
 |---|---|
 | `./run` | Bootstrap + launch the web app / wizard (Apple-Silicon gate, venv, uvicorn on `127.0.0.1:8787`) |
 | `app/` | FastAPI web app — setup wizard, installer API, notes viewer, Speaker Key. Tests: `cd app && ../worker/.venv/bin/python -m pytest` |
-| `worker/` | The pipeline (Riffado → Whisper → pyannote → voiceprints → summarizer → destination). Tests: `cd worker && .venv/bin/python -m pytest` |
-| `deploy/` | Hardened Riffado compose config + the `launchd` agent templates |
+| `worker/` | The pipeline (Plaud → Whisper → pyannote → voiceprints → summarizer → destination). Tests: `cd worker && .venv/bin/python -m pytest` |
+| `deploy/` | The `launchd` agent templates |
 | `docs/superpowers/` | Design specs + implementation plans |
 
 Requires an Apple-Silicon Mac and Python 3.12. The web app is credential-free (it reads the local notes DB directly); only the worker holds provider keys.
@@ -284,7 +282,7 @@ Requires an Apple-Silicon Mac and Python 3.12. The web app is credential-free (i
 
 ## 📜 License
 
-**MIT** — see [`LICENSE`](LICENSE). Note: Riffado (the self-hosted sync app this drives) is a separate **AGPL-3.0** project you run yourself; this repo only ships a hardened deployment config for it, not its code.
+**MIT** — see [`LICENSE`](LICENSE). Plaud's MCP connector is fetched from npm at run time; it is not part of this repo.
 
 ---
 
