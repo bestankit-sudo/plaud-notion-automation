@@ -15,8 +15,7 @@ router = APIRouter(prefix="/api/setup")
 
 _ALLOWED_SECRETS = {
     "NOTION_TOKEN", "OPENAI_API_KEY", "OPENAI_API_KEY_PERSONAL", "ANTHROPIC_API_KEY",
-    "HF_TOKEN", "RIFFADO_BASE_URL", "RIFFADO_API_KEY",
-    "RIFFADO_ADMIN_EMAIL", "RIFFADO_ADMIN_PASSWORD",
+    "HF_TOKEN",
 }
 
 
@@ -73,16 +72,6 @@ def write_secrets(body: SecretsIn) -> dict:
         raise HTTPException(status_code=400, detail="secret values must not contain newlines")
     envfile.upsert(paths.worker_env(), body.values)
     return {"ok": True, "written": sorted(body.values)}
-
-
-class RiffadoTestIn(BaseModel):
-    base_url: str
-    api_key: str
-
-
-@router.post("/test/riffado")
-def test_riffado(body: RiffadoTestIn) -> dict:
-    return conn_check.check_riffado(body.base_url, body.api_key)
 
 
 class TokenIn(BaseModel):

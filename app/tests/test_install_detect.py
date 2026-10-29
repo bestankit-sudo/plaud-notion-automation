@@ -20,9 +20,7 @@ def test_parse_brew_prefix():
     assert detect.parse_brew_prefix("") is None
 
 
-def test_parse_docker_info_and_ml_imports():
-    assert detect.parse_docker_info(0) == "running"
-    assert detect.parse_docker_info(1) == "down"
+def test_ml_imports():
     assert detect.ml_imports_ok(0) is True
     assert detect.ml_imports_ok(1) is False
 
@@ -76,11 +74,6 @@ def test_ml_installed(tmp_path):
     run = fake({(str(py), "-c", "import mlx_whisper, torch, pyannote.audio"): (0, "")})
     assert detect.ml_installed(run, repo) is True
     assert detect.ml_installed(fake({}), repo) is False  # import fails -> not installed
-
-
-def test_docker_running():
-    assert detect.docker_running(fake({("docker", "info"): (0, "...")})) is True
-    assert detect.docker_running(fake({})) is False
 
 
 def test_ml_python_path():

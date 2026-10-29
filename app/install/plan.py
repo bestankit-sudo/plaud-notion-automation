@@ -36,6 +36,8 @@ def plan_for(step_id: str, env: Env) -> list[list[str]]:
         return [cmd.brew_install(_require(env.brew, "Homebrew"), "ffmpeg")]
     if step_id == "py312":
         return [cmd.brew_install(_require(env.brew, "Homebrew"), "python@3.12")]
+    if step_id == "node":
+        return [cmd.brew_install(_require(env.brew, "Homebrew"), "node")]
     if step_id == "ml":
         cmds: list[list[str]] = []
         py = env.py312
@@ -47,6 +49,6 @@ def plan_for(step_id: str, env: Env) -> list[list[str]]:
         cmds.append(cmd.pip_upgrade(venv_py))
         cmds.append(cmd.pip_install_ml(venv_py, env.repo_root))
         return cmds
-    if step_id == "riffado":
-        return [cmd.compose_up(env.repo_root / "deploy" / "riffado" / "docker-compose.yml")]
+    if step_id == "plaud":
+        return [cmd.plaud_login(env.repo_root)]
     raise ValueError(f"no auto-plan for step '{step_id}'")

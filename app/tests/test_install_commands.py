@@ -14,9 +14,10 @@ def test_argv_builders():
     assert cmd.pip_install_ml(vp, Path("/r")) == [
         str(vp), "-m", "pip", "install", "-r", "/r/worker/requirements-ml.txt"
     ]
-    assert cmd.compose_up(Path("/c/docker-compose.yml")) == [
-        "docker", "compose", "-f", "/c/docker-compose.yml", "up", "-d", "--wait"
-    ]
+    login = ["/usr/bin/env", "PYTHONPATH=/r/worker/src", "/r/worker/.venv/bin/python",
+             "/r/worker/scripts/plaud_login.py"]
+    assert cmd.plaud_login(Path("/r")) == login
+    assert cmd.plaud_login(Path("/r"), check=True) == login + ["--check"]
 
 
 def _env(**kw):
@@ -25,9 +26,10 @@ def _env(**kw):
     return Env(**base)
 
 
-def test_plan_ffmpeg_and_py312():
+def test_plan_ffmpeg_py312_and_node():
     assert plan_for("ffmpeg", _env()) == [["/b/brew", "install", "ffmpeg"]]
     assert plan_for("py312", _env()) == [["/b/brew", "install", "python@3.12"]]
+    assert plan_for("node", _env()) == [["/b/brew", "install", "node"]]
 
 
 def test_plan_ml_with_py312_present():
@@ -50,10 +52,8 @@ def test_plan_ml_without_brew_or_py312_raises():
         plan_for("ml", _env(py312=None, brew=None))
 
 
-def test_plan_riffado():
-    assert plan_for("riffado", _env()) == [
-        ["docker", "compose", "-f", "/r/deploy/riffado/docker-compose.yml", "up", "-d", "--wait"]
-    ]
+def test_plan_plaud_runs_the_login_script():
+    assert plan_for("plaud", _env()) == [cmd.plaud_login(Path("/r"))]
 
 
 def test_plan_unknown_step_raises():

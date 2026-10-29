@@ -24,11 +24,11 @@ def test_upsert_creates_file_0600(tmp_path):
 
 def test_upsert_updates_in_place_and_preserves_other_lines(tmp_path):
     f = tmp_path / ".env"
-    f.write_text("# comment\nNOTION_TOKEN=old\nRIFFADO_API_KEY=op_x\n")
+    f.write_text("# comment\nNOTION_TOKEN=old\nHF_TOKEN=hf_x\n")
     envfile.upsert(f, {"NOTION_TOKEN": "new"})
     text = f.read_text()
     assert "# comment" in text
-    assert "RIFFADO_API_KEY=op_x" in text
+    assert "HF_TOKEN=hf_x" in text
     assert "NOTION_TOKEN=new" in text
     assert "NOTION_TOKEN=old" not in text
     # no duplicate NOTION_TOKEN lines

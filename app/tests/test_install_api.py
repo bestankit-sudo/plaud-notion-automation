@@ -12,7 +12,6 @@ def fake_run(mapping):
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     monkeypatch.setenv("WORKER_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setenv("RIFFADO_ENV_FILE", str(tmp_path / "riffado.env"))
     from app.server import app
     return TestClient(app)
 
@@ -62,15 +61,6 @@ def test_stream_skips_when_already_done(client, monkeypatch):
     r = client.get("/api/install/stream/ffmpeg")
     assert "event: skip" in r.text and "event: done" in r.text
     assert fr.calls == []  # nothing ran
-
-
-def test_riffado_secrets_written(client, tmp_path):
-    r = client.post("/api/install/riffado/secrets")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["ok"] is True
-    assert set(body["written"]) == {"BETTER_AUTH_SECRET", "ENCRYPTION_KEY", "POSTGRES_PASSWORD"}
-    assert (tmp_path / "riffado.env").exists()
 
 
 def test_launchd_render(client, monkeypatch):

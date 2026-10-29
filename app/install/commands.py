@@ -23,5 +23,11 @@ def pip_install_ml(venv_py: Path, repo_root: Path) -> list[str]:
             str(repo_root / "worker" / "requirements-ml.txt")]
 
 
-def compose_up(compose_file: Path) -> list[str]:
-    return ["docker", "compose", "-f", str(compose_file), "up", "-d", "--wait"]
+def plaud_login(repo_root: Path, *, check: bool = False) -> list[str]:
+    """The worker's Plaud login script (--check: only report whether the login is
+    live). Runs on worker/.venv, the venv ./run creates and the dashboard runs on —
+    it has httpx, all plaud.py needs — so it works before the ML venv exists."""
+    worker = repo_root / "worker"
+    argv = ["/usr/bin/env", f"PYTHONPATH={worker / 'src'}",
+            str(worker / ".venv" / "bin" / "python"), str(worker / "scripts" / "plaud_login.py")]
+    return argv + ["--check"] if check else argv

@@ -115,7 +115,7 @@ form.addEventListener("submit", async (e) => {
   if (providerKey) {
     secrets[selectedModel.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"] = providerKey;
   }
-  for (const k of ["HF_TOKEN", "RIFFADO_BASE_URL", "RIFFADO_API_KEY"]) {
+  for (const k of ["HF_TOKEN"]) {
     if (form[k].value.trim()) secrets[k] = form[k].value.trim();
   }
   if (destination === "notion" && form.NOTION_TOKEN.value.trim()) {
@@ -158,9 +158,6 @@ async function runTest(which) {
     endpoint = "hf"; payload = { token: form.HF_TOKEN.value.trim() };
   } else if (which === "notion") {
     endpoint = "notion"; payload = { token: form.NOTION_TOKEN.value.trim() };
-  } else if (which === "riffado") {
-    endpoint = "riffado";
-    payload = { base_url: form.RIFFADO_BASE_URL.value.trim(), api_key: form.RIFFADO_API_KEY.value.trim() };
   }
   setStatus(which, false, "testing…");
   try {

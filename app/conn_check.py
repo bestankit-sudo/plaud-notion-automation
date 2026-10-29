@@ -19,11 +19,6 @@ def probe(method: str, url: str, headers: dict[str, str], *, timeout: float = 8.
     return {"ok": False, "detail": f"HTTP {resp.status_code}"}
 
 
-def check_riffado(base_url: str, api_key: str) -> dict:
-    return probe("GET", base_url.rstrip("/") + "/api/v1/recordings",
-                 {"Authorization": f"Bearer {api_key}"})
-
-
 def check_notion(token: str) -> dict:
     return probe("GET", "https://api.notion.com/v1/users/me",
                  {"Authorization": f"Bearer {token}", "Notion-Version": "2022-06-28"})

@@ -11,7 +11,7 @@ def client(monkeypatch, tmp_path):
 
 def test_wizard_html_has_test_buttons(client):
     html = client.get("/static/wizard.html").text
-    assert html.count('class="test-btn"') >= 3  # provider key, HF, riffado (+ notion)
+    assert html.count('class="test-btn"') >= 3  # provider key, HF, Notion
 
 
 def test_wizard_js_calls_test_endpoints(client):

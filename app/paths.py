@@ -1,5 +1,5 @@
 """State-dir resolution for the viewer — credential-free (does not import
-plaud_worker.config, which requires RIFFADO_* secrets). Mirrors config.py's
+plaud_worker.config, which requires the Notion/summarizer secrets). Mirrors config.py's
 WORKER_STATE_DIR / <repo>/worker/state default."""
 
 from __future__ import annotations
