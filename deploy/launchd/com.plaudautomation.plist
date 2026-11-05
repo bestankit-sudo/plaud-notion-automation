@@ -18,8 +18,13 @@
     <key>Label</key>
     <string>com.plaudautomation</string>
 
+    <!-- caffeinate -i keeps the Mac from idle-sleeping while a run is in
+         progress (on battery it idle-sleeps after a minute), and passes the
+         run's exit status through. It cannot stop lid-close sleep. -->
     <key>ProgramArguments</key>
     <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-i</string>
         <string>/Users/youruser/Projects/plaudautomation/worker/.venv/bin/python</string>
         <string>scripts/sync_and_reconcile.py</string>
     </array>

@@ -44,3 +44,6 @@ launchctl unload ~/Library/LaunchAgents/com.plaudautomation.plist
 ## Notes
 
 - The reconciler is ledger-idempotent — re-runs never duplicate Notion pages.
+- The job runs under `caffeinate -i`, so the Mac won't idle-sleep while a run is
+  in progress (a long Hindi recording can take 2+ hours). Closing the lid still
+  sleeps the Mac; the run picks up where it left off on wake.

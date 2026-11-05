@@ -8,8 +8,11 @@ def test_worker_plist_points_at_venv_ml_and_has_brew_path():
     xml = launchd.render_worker_plist(Path("/r"), Path("/r/worker/.venv-ml/bin/python"), "/opt/homebrew")
     d = plistlib.loads(xml.encode())  # valid XML
     assert d["Label"] == "com.plaudautomation"
-    assert d["ProgramArguments"][0] == "/r/worker/.venv-ml/bin/python"
-    assert d["ProgramArguments"][1] == "scripts/sync_and_reconcile.py"
+    # caffeinate -i holds off idle sleep for exactly as long as the run lives
+    assert d["ProgramArguments"] == [
+        "/usr/bin/caffeinate", "-i",
+        "/r/worker/.venv-ml/bin/python", "scripts/sync_and_reconcile.py",
+    ]
     assert d["WorkingDirectory"] == "/r/worker"
     assert d["EnvironmentVariables"]["PYTHONPATH"] == "src"
     assert "/opt/homebrew/bin" in d["EnvironmentVariables"]["PATH"]
@@ -47,6 +50,13 @@ def test_install_argv_bootout_then_bootstrap():
         ["launchctl", "bootout", "gui/501/com.plaudautomation.web"],
         ["launchctl", "bootstrap", "gui/501", "/u/Library/LaunchAgents/x.plist"],
     ]
+
+
+def test_committed_worker_template_runs_under_caffeinate():
+    p = Path(__file__).resolve().parents[2] / "deploy" / "launchd" / "com.plaudautomation.plist"
+    d = plistlib.loads(p.read_bytes())
+    assert d["ProgramArguments"][:2] == ["/usr/bin/caffeinate", "-i"]
+    assert d["ProgramArguments"][-1] == "scripts/sync_and_reconcile.py"
 
 
 def test_committed_web_template_is_valid_plist():
