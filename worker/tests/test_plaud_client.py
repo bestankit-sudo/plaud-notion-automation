@@ -32,8 +32,11 @@ _FAKE = textwrap.dedent(r'''
         print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": result}), flush=True)
 
     if mode == "crash":
-        print("boom: cannot find module", file=sys.stderr, flush=True)
+        print("boom: cannot find module\n    at loader (node:internal)\n", file=sys.stderr, flush=True)
         sys.exit(1)
+    if mode == "hang":  # started, but never answers -- a stalled launcher
+        import time
+        time.sleep(600)
     for line in sys.stdin:
         msg = json.loads(line)
         if "id" not in msg:
@@ -76,14 +79,23 @@ def _file(i: int) -> dict:
 
 
 @pytest.fixture
-def fake_server(tmp_path):
+def fake_command(tmp_path):
+    """argv that starts the fake server in a given mode."""
     script = tmp_path / "fake_mcp.py"
     script.write_text(_FAKE)
 
-    def make(mode: str = "ok", files: list[dict] | None = None) -> PlaudClient:
+    def make(mode: str = "ok", files: list[dict] | None = None) -> list[str]:
         data = tmp_path / "files.json"
         data.write_text(json.dumps(files or []))
-        return PlaudClient([sys.executable, str(script), mode, str(data)], timeout=20)
+        return [sys.executable, str(script), mode, str(data)]
+
+    return make
+
+
+@pytest.fixture
+def fake_server(fake_command):
+    def make(mode: str = "ok", files: list[dict] | None = None) -> PlaudClient:
+        return PlaudClient(fake_command(mode, files), timeout=20)
 
     return make
 
@@ -168,3 +180,93 @@ def test_current_user_names_the_logged_in_account(fake_server):
 def test_current_user_on_a_lapsed_login_is_an_auth_error(fake_server, mode):
     with fake_server(mode=mode) as c, pytest.raises(PlaudAuthError, match="Not authenticated"):
         c.current_user()
+
+
+# ---- how the server gets started -------------------------------------------
+#
+# `npx` boots the whole npm CLI and asks the npm registry about the package on
+# every start, even with the package already downloaded. On a stalled Mac or a
+# flaky network that outlasted the timeout and killed the run ("Plaud MCP
+# initialize timed out after 120s", four runs in a row on 2026-11-26). The copy
+# npx already downloaded can be started with node alone.
+
+
+def _npx_cache(root, *, version=plaud.PLAUD_MCP_VERSION, bin_field=None, entry="dist/index.js"):
+    """Lay out what `npx -y @plaud-ai/mcp@<version>` leaves in npm's cache."""
+    pkg = root / "_npx" / "5e1473489b5a3dfb" / "node_modules" / "@plaud-ai" / "mcp"
+    (pkg / entry).parent.mkdir(parents=True)
+    (pkg / entry).write_text("// server")
+    (pkg / "package.json").write_text(json.dumps({
+        "name": "@plaud-ai/mcp", "version": version,
+        "bin": bin_field if bin_field is not None else {"plaud-mcp": entry},
+    }))
+    return pkg
+
+
+def test_the_downloaded_server_is_started_with_node_directly(tmp_path):
+    pkg = _npx_cache(tmp_path)
+    assert plaud.installed_server_command(tmp_path) == ["node", str(pkg / "dist" / "index.js")]
+
+
+def test_a_bin_given_as_a_plain_string_is_understood(tmp_path):
+    pkg = _npx_cache(tmp_path, bin_field="dist/index.js")
+    assert plaud.installed_server_command(tmp_path) == ["node", str(pkg / "dist" / "index.js")]
+
+
+def test_a_downloaded_copy_of_another_version_is_not_used(tmp_path):
+    _npx_cache(tmp_path, version="0.3.13")
+    assert plaud.installed_server_command(tmp_path) is None
+
+
+def test_a_half_downloaded_copy_is_not_used(tmp_path):
+    pkg = _npx_cache(tmp_path)
+    (pkg / "dist" / "index.js").unlink()
+    assert plaud.installed_server_command(tmp_path) is None
+
+
+def test_nothing_downloaded_means_no_direct_start(tmp_path):
+    assert plaud.installed_server_command(tmp_path) is None
+
+
+def test_launch_order_is_the_downloaded_server_then_npx(tmp_path):
+    pkg = _npx_cache(tmp_path)
+    assert plaud.launch_commands(tmp_path) == [
+        ["node", str(pkg / "dist" / "index.js")],
+        ["npx", "-y", f"@plaud-ai/mcp@{plaud.PLAUD_MCP_VERSION}"],
+    ]
+
+
+def test_without_a_download_npx_is_the_only_launcher(tmp_path):
+    assert plaud.launch_commands(tmp_path) == [list(plaud.PLAUD_MCP_COMMAND)]
+
+
+def test_a_launcher_that_dies_hands_over_to_the_next(fake_command):
+    with PlaudClient(fake_command("crash"), fallbacks=[fake_command("ok")], timeout=20) as c:
+        assert c.current_user()["email"] == "me@example.com"
+
+
+def test_a_launcher_that_never_answers_hands_over_to_the_next(fake_command):
+    with PlaudClient(fake_command("hang"), fallbacks=[fake_command("ok")], timeout=1) as c:
+        assert c.current_user()["email"] == "me@example.com"
+
+
+def test_a_launcher_that_cannot_be_run_hands_over_to_the_next(fake_command):
+    with PlaudClient(["/nonexistent/node", "x.js"], fallbacks=[fake_command("ok")], timeout=20) as c:
+        assert c.current_user()["email"] == "me@example.com"
+
+
+def test_when_every_launcher_fails_the_last_failure_is_reported(fake_command):
+    with PlaudClient(["/nonexistent/node"], fallbacks=[fake_command("crash")], timeout=20) as c, \
+            pytest.raises(PlaudError, match="cannot find module"):
+        c.current_user()
+
+
+def test_handing_over_leaves_one_line_in_the_log_naming_both_launchers(fake_command, caplog):
+    # stderr of a dead node is a multi-line stack; the run log is line-based
+    with caplog.at_level("WARNING", logger="plaud_worker.plaud"), \
+            PlaudClient(fake_command("crash"), fallbacks=[fake_command("ok")], timeout=20) as c:
+        c.current_user()
+    (record,) = caplog.records
+    message = record.getMessage()
+    assert "\n" not in message
+    assert "cannot find module" in message and message.count(sys.executable) == 2

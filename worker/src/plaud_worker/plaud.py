@@ -20,18 +20,27 @@ the pipeline and the speaker directory don't care which source they read.
 from __future__ import annotations
 
 import json
+import logging
+import os
 import queue
 import re
 import subprocess
 import threading
 from collections import deque
-from typing import Any, Iterator
+from pathlib import Path
+from typing import Any, Iterator, Sequence
 
 import httpx
 
+log = logging.getLogger(__name__)
+
 # Pinned like the Claude Code connector config, so an upstream release can't
 # change the response shape under a headless run.
-PLAUD_MCP_COMMAND = ("npx", "-y", "@plaud-ai/mcp@0.3.14")
+PLAUD_MCP_PACKAGE = "@plaud-ai/mcp"
+PLAUD_MCP_VERSION = "0.3.14"
+# Downloads the server if need be, then runs it. Only the fallback: see
+# launch_commands.
+PLAUD_MCP_COMMAND = ("npx", "-y", f"{PLAUD_MCP_PACKAGE}@{PLAUD_MCP_VERSION}")
 PROTOCOL_VERSION = "2025-06-18"
 
 # The server's own error classifier treats these as "auth" (chunk-BN24JBSI.js).
@@ -49,6 +58,45 @@ class PlaudError(RuntimeError):
 
 class PlaudAuthError(PlaudError):
     """The stored Plaud login is missing or was rejected -- needs a re-login."""
+
+
+class PlaudUnavailable(PlaudError):
+    """Plaud could not be reached even after retrying: an outage (the network,
+    Plaud, a stalled Mac) that the next run gets past by itself, not a bug."""
+
+
+def installed_server_command(npm_cache: str | Path | None = None) -> list[str] | None:
+    """How to start the pinned server from the copy ``npx`` already downloaded,
+    or None when npm's cache holds no intact copy of exactly that version."""
+    root = Path(npm_cache or os.environ.get("npm_config_cache") or Path.home() / ".npm")
+    for manifest in sorted(root.glob(f"_npx/*/node_modules/{PLAUD_MCP_PACKAGE}/package.json")):
+        try:
+            meta = json.loads(manifest.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(meta, dict) or meta.get("version") != PLAUD_MCP_VERSION:
+            continue
+        entry = meta.get("bin")
+        if isinstance(entry, dict):
+            entry = next(iter(entry.values()), None)
+        if isinstance(entry, str) and (manifest.parent / entry).is_file():
+            return ["node", str(manifest.parent / entry)]
+    return None
+
+
+def launch_commands(npm_cache: str | Path | None = None) -> list[list[str]]:
+    """The ways to start the server, in the order to try them.
+
+    ``npx`` boots the whole npm CLI and asks the npm registry about the package
+    on every start, even with the package already downloaded -- seconds on a
+    good day, and no upper bound on a stalled Mac or a flaky network, which is
+    what "initialize timed out after 120s" was. So the downloaded copy is
+    started with ``node`` alone, and ``npx`` is kept for when there is no such
+    copy (first run, cleared cache, version bump) or it will not start; running
+    it puts the copy back for next time.
+    """
+    direct = installed_server_command(npm_cache)
+    return ([direct] if direct else []) + [list(PLAUD_MCP_COMMAND)]
 
 
 def _unwrap(text: str) -> Any:
@@ -72,11 +120,18 @@ def _normalise(f: dict[str, Any]) -> dict[str, Any]:
 class PlaudClient:
     def __init__(
         self,
-        command: tuple[str, ...] | list[str] = PLAUD_MCP_COMMAND,
+        command: Sequence[str] | None = None,
         *,
+        fallbacks: Sequence[Sequence[str]] = (),
         timeout: float = 120.0,
     ):
-        self._command = list(command)
+        """`command` starts the server, each of `fallbacks` is tried in turn if
+        the one before it does not come up. Leave `command` out for the real
+        server (see launch_commands)."""
+        # None: worked out on first use, so building a client touches no disk.
+        self._commands: list[list[str]] | None = (
+            None if command is None else [list(command), *(list(f) for f in fallbacks)]
+        )
         self._timeout = timeout
         self._proc: subprocess.Popen | None = None
         self._lines: queue.Queue = queue.Queue()
@@ -148,9 +203,25 @@ class PlaudClient:
     # ---- JSON-RPC over the server's stdio ----
 
     def _start(self) -> None:
+        """Bring the server up with the first launcher that works."""
+        commands = self._commands if self._commands is not None else launch_commands()
+        for i, command in enumerate(commands):
+            try:
+                self._launch(command)
+                return
+            except PlaudError as e:
+                self._kill()
+                if i == len(commands) - 1:
+                    raise
+                log.warning("Plaud MCP did not start with %s (%s); trying %s",
+                            command[0], " ".join(str(e).split())[:200], commands[i + 1][0])
+
+    def _launch(self, command: list[str]) -> None:
+        # Fresh per launch: a launcher we gave up on may still write to its own.
+        self._lines, self._stderr = queue.Queue(), deque(maxlen=40)
         try:
             self._proc = subprocess.Popen(
-                self._command,
+                command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -159,7 +230,7 @@ class PlaudClient:
                 bufsize=1,
             )
         except OSError as e:
-            raise PlaudError(f"could not start the Plaud MCP server ({self._command[0]}): {e}") from e
+            raise PlaudError(f"could not start the Plaud MCP server ({command[0]}): {e}") from e
         # Reader threads: stdout carries responses; stderr is drained so a
         # chatty server can't fill the pipe and stall, and kept for errors.
         threading.Thread(target=self._pump, args=(self._proc.stdout, self._lines.put, True),
@@ -172,6 +243,22 @@ class PlaudClient:
             "clientInfo": {"name": "plaud-worker", "version": "1"},
         })
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def _kill(self) -> None:
+        """Drop a launcher that never came up. No grace period: it may be
+        hung, and whatever it spawned sees its stdin close."""
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
 
     @staticmethod
     def _pump(stream, sink, mark_eof: bool) -> None:
