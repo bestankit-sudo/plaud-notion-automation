@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from .config import Settings
 from .destinations import build_destination
 from .diarize import diarize_cached, label_segments
+from .ffmpeg_bin import ensure_ffmpeg
 from .identify import identify_speakers
 from .ledger import Ledger
 from .models import Attendee, Meeting
@@ -116,6 +117,9 @@ def process_recording(
         if not dest.exists():
             r.download_audio(source_id, str(dest))
 
+    # Everything from here decodes by shelling out to `ffmpeg`; make sure the
+    # one PATH names still starts (a brew upgrade can break it between runs).
+    ensure_ffmpeg(settings.state_dir)
     diar = diarize_cached(
         str(dest), settings.hf_token, cache_path=settings.state_dir / "diar_full" / f"{rid}.json"
     )
