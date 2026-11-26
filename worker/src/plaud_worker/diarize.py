@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .models import TranscriptTurn
 from .transcribe import Segment
+from .wav_io import load_wav
 
 DIARIZATION_MODEL = "pyannote/speaker-diarization-3.1"
 
@@ -66,7 +67,10 @@ def diarize(
             "model terms are accepted on huggingface.co."
         )
 
-    wav = _to_wav(audio_path)
+    # Preloaded, not a path: given a path pyannote decodes it with torchcodec,
+    # which breaks whenever Homebrew's FFmpeg outruns it (see wav_io).
+    waveform, sample_rate = load_wav(_to_wav(audio_path))
+    audio = {"waveform": waveform, "sample_rate": sample_rate}
 
     # Prefer Apple GPU; fall back to CPU if MPS chokes on an unsupported op.
     devices = [device_pref, "cpu"] if device_pref != "cpu" else ["cpu"]
@@ -75,7 +79,7 @@ def diarize(
         try:
             pipeline.to(torch.device(dev))
             kw = {"num_speakers": num_speakers} if num_speakers else {}
-            result = pipeline(wav, **kw)
+            result = pipeline(audio, **kw)
             # pyannote 4.x returns DiarizeOutput; 3.x returns an Annotation.
             annotation = result
             if not hasattr(annotation, "itertracks"):

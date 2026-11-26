@@ -13,10 +13,10 @@ import tempfile
 from pathlib import Path
 
 from .transcribe import Segment
+from .wav_io import load_wav
 
 
 def speech_intervals(audio_path: str) -> list[tuple[float, float]]:
-    import torchaudio
     from silero_vad import get_speech_timestamps, load_silero_vad
 
     # 16 kHz mono wav for the VAD model
@@ -26,7 +26,7 @@ def speech_intervals(audio_path: str) -> list[tuple[float, float]]:
         check=True,
         capture_output=True,
     )
-    wav, _sr = torchaudio.load(str(wav_path))
+    wav, _sr = load_wav(wav_path)  # not torchaudio.load: see wav_io
     model = load_silero_vad()
     ts = get_speech_timestamps(
         wav.squeeze(0), model, sampling_rate=16000, return_seconds=True
