@@ -230,7 +230,7 @@ Transcription (MLX Whisper) and diarization (pyannote) are the slow stages. Ever
 <details>
 <summary><b>🔌 How the worker reads Plaud</b></summary>
 
-The worker runs Plaud's official MCP server, [`@plaud-ai/mcp`](https://www.npmjs.com/package/@plaud-ai/mcp) (pinned in `worker/src/plaud_worker/plaud.py`), with `npx` and talks to it over stdio.
+The worker runs Plaud's official MCP server, [`@plaud-ai/mcp`](https://www.npmjs.com/package/@plaud-ai/mcp) (pinned in `worker/src/plaud_worker/plaud.py`), and talks to it over stdio. `npx` downloads it the first time; after that the worker starts the downloaded copy with `node` directly — no npm, no registry lookup — and only falls back to `npx` if that copy is missing or won't start.
 
 | What | How |
 |---|---|

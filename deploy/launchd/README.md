@@ -9,11 +9,12 @@ recordings in Plaud, then reconciles anything new into Notion.
 
 ## Prerequisites
 
-The worker reads Plaud through Plaud's official MCP connector (`npx
-@plaud-ai/mcp`), so it needs:
+The worker reads Plaud through Plaud's official MCP connector (`@plaud-ai/mcp`),
+so it needs:
 
 - **Node.js** — `brew install node`. The plist puts `/opt/homebrew/bin` on PATH so
-  launchd finds `npx`.
+  launchd finds `node` and `npx`. `npx` downloads the connector once; from then on
+  the worker starts that copy with `node` directly and keeps `npx` as the fallback.
 - **A Plaud login** — once, in a browser:
 
   ```sh
@@ -44,6 +45,18 @@ launchctl unload ~/Library/LaunchAgents/com.plaudautomation.plist
 ## Notes
 
 - The reconciler is ledger-idempotent — re-runs never duplicate Notion pages.
+- **Plaud unreachable** (no network, Plaud down, a Mac too busy to start the
+  connector): the run tries the listing three times, then logs `plaud
+  unreachable, will try again next run` and exits. It is not a crash and does not
+  alert — unless it happens three runs in a row, when Telegram gets one "can't
+  reach Plaud" message. The next run that works resets the count.
+- **ffmpeg** is checked before each recording. The worker prefers the
+  self-contained build from the `imageio-ffmpeg` package (in
+  `requirements-ml.txt`): it links only macOS system libraries, so nothing
+  `brew` does can break it. Without that package it uses the one on PATH, and if
+  that is missing or won't start (a `brew upgrade` can leave it without a
+  library) it uses another install that does (`ffmpeg` / `ffmpeg-full` under
+  `/opt/homebrew/opt`). Either switch logs `ffmpeg: now using …`.
 - The job runs under `caffeinate -i`, so the Mac won't idle-sleep while a run is
   in progress (a long Hindi recording can take 2+ hours). Closing the lid still
   sleeps the Mac; the run picks up where it left off on wake.
