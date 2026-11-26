@@ -116,10 +116,10 @@ def notify_crash(
 ) -> None:
     """Alert that the run itself died, deduped on the error string.
 
-    reconcile()/drain crash-loop every 30 min while the cause persists (e.g.
-    Plaud MCP server unreachable), so this pings once per
-    distinct error, not 48 times a day. A later successful run calls
-    clear_crash() so the next outage re-alerts.
+    reconcile()/drain crash-loop every 30 min while the cause persists, so
+    this pings once per distinct error, not 48 times a day. A later successful
+    run calls clear_crash() so the next crash re-alerts. (Plaud merely being
+    unreachable is not a crash: see notify_unreachable.)
     """
     alerted_path = state_dir / "telegram_alerted.json"
     try:
@@ -144,15 +144,67 @@ def notify_crash(
             pass
 
 
+_UNREACHABLE_KEY = "_plaud_unreachable_runs"
+# What _CRASH_KEY holds once an outage has been alerted, so it pings once.
+_UNREACHABLE_ALERTED = "plaud unreachable"
+# Runs are 30 min apart: over an hour without Plaud before anyone is paged.
+UNREACHABLE_RUNS_BEFORE_ALERT = 3
+
+
+def notify_unreachable(
+    err: str,
+    *,
+    state_dir: Path,
+    token: str | None,
+    chat_id: str | None,
+) -> None:
+    """Note one more run that could not reach Plaud; alert once it is an outage.
+
+    A run that cannot reach Plaud has already retried, and the next run tries
+    again without anyone's help -- so one such run (a network blip, the Mac
+    stalled or offline) is not worth a page. Only when it has gone on for
+    UNREACHABLE_RUNS_BEFORE_ALERT runs in a row is there something to look at.
+    Pings once per outage; the next good run (clear_crash) resets the count.
+    """
+    alerted_path = state_dir / "telegram_alerted.json"
+    try:
+        alerted = json.loads(alerted_path.read_text()) if alerted_path.exists() else {}
+    except Exception:  # noqa: BLE001 - corrupt state shouldn't block alerts
+        alerted = {}
+    try:
+        runs = int(alerted.get(_UNREACHABLE_KEY, 0)) + 1
+    except (TypeError, ValueError):
+        runs = 1
+    alerted[_UNREACHABLE_KEY] = runs
+
+    if runs >= UNREACHABLE_RUNS_BEFORE_ALERT and alerted.get(_CRASH_KEY) != _UNREACHABLE_ALERTED:
+        text = (
+            f"⚠️ Plaud automation: can't reach Plaud — {runs} runs in a row\n"
+            f"• {err[:180]}\n"
+            "\nIt retries every run and catches up by itself once Plaud answers. "
+            "If this Mac is online and it keeps going, see worker/state/automation.log"
+        )
+        # Marked only once sent: with the network down Telegram is down too,
+        # and the alert should still go out when it comes back.
+        if send_telegram(text, token=token, chat_id=chat_id):
+            alerted[_CRASH_KEY] = _UNREACHABLE_ALERTED
+
+    try:
+        alerted_path.write_text(json.dumps(alerted))
+    except Exception:  # noqa: BLE001 - best-effort
+        pass
+
+
 def clear_crash(*, state_dir: Path) -> None:
-    """Drop the crash dedup key after a successful run."""
+    """Drop the crash dedup key and the outage count after a successful run."""
     alerted_path = state_dir / "telegram_alerted.json"
     try:
         alerted = json.loads(alerted_path.read_text()) if alerted_path.exists() else {}
     except Exception:  # noqa: BLE001
         return
-    if _CRASH_KEY in alerted:
-        alerted.pop(_CRASH_KEY)
+    if _CRASH_KEY in alerted or _UNREACHABLE_KEY in alerted:
+        alerted.pop(_CRASH_KEY, None)
+        alerted.pop(_UNREACHABLE_KEY, None)
         try:
             alerted_path.write_text(json.dumps(alerted))
         except Exception:  # noqa: BLE001

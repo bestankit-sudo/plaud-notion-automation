@@ -15,8 +15,8 @@ import sys
 import time
 
 from plaud_worker.config import Settings
-from plaud_worker.notify import clear_crash, notify_crash, notify_failures
-from plaud_worker.plaud import PlaudAuthError
+from plaud_worker.notify import clear_crash, notify_crash, notify_failures, notify_unreachable
+from plaud_worker.plaud import PlaudAuthError, PlaudUnavailable
 from plaud_worker.reconcile import reconcile
 from plaud_worker.relabel import drain_relabel_queue
 from plaud_worker.runlock import AlreadyRunning, run_lock
@@ -54,6 +54,19 @@ def main() -> None:
             "`PYTHONPATH=src .venv/bin/python scripts/plaud_login.py` and click "
             "Authorize in the browser (or use the setup wizard's Connect Plaud), "
             "then re-run",
+            state_dir=s.state_dir,
+            token=s.telegram_bot_token,
+            chat_id=s.telegram_chat_id,
+        )
+        sys.exit(1)
+    except PlaudUnavailable as e:
+        # Plaud could not be reached even after retrying -- the network, Plaud
+        # itself, or a Mac too stalled to start the server. The next run tries
+        # again with nobody's help, so this is counted and only becomes an
+        # alert once it has clearly outlasted a blip.
+        _log(f"plaud unreachable, will try again next run: {e}")
+        notify_unreachable(
+            str(e),
             state_dir=s.state_dir,
             token=s.telegram_bot_token,
             chat_id=s.telegram_chat_id,
