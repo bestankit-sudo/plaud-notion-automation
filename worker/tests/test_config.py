@@ -14,6 +14,7 @@ def isolated_env(monkeypatch, tmp_path):
     for var in [
         "NOTION_TOKEN", "NOTION_TOKEN_MEETINGS", "NOTION_TEST_PARENT_PAGE_ID", "NOTION_PARENT_PAGE_ID",
         "OPENAI_API_KEY_PERSONAL", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+        "TRANSCRIPTION_PROVIDER", "DEEPINFRA_API_KEY",
     ]:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("WORKER_STATE_DIR", str(tmp_path / "state"))
@@ -75,3 +76,44 @@ def test_notion_meetings_token_takes_precedence(isolated_env, monkeypatch):
     assert Settings.load().notion_token == "meetings_tok"
     monkeypatch.delenv("NOTION_TOKEN_MEETINGS")
     assert Settings.load().notion_token == "full_tok"
+
+
+def _local_openai(isolated_env, monkeypatch, **kw):
+    _write_appconfig(isolated_env, destination="local",
+                     summarizer_provider="openai", summarizer_model="gpt-5.5", **kw)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+
+def test_transcription_defaults_to_local(isolated_env, monkeypatch):
+    monkeypatch.delenv("TRANSCRIPTION_PROVIDER", raising=False)
+    monkeypatch.delenv("DEEPINFRA_API_KEY", raising=False)
+    _local_openai(isolated_env, monkeypatch)
+    s = Settings.load()
+    assert s.transcription_provider == "local"
+    assert s.deepinfra_api_key is None
+
+
+def test_deepinfra_transcription_requires_key(isolated_env, monkeypatch):
+    monkeypatch.delenv("TRANSCRIPTION_PROVIDER", raising=False)
+    monkeypatch.delenv("DEEPINFRA_API_KEY", raising=False)
+    _local_openai(isolated_env, monkeypatch, transcription_provider="deepinfra")
+    with pytest.raises(RuntimeError, match="DEEPINFRA_API_KEY"):
+        Settings.load()
+    monkeypatch.setenv("DEEPINFRA_API_KEY", "di-test")
+    s = Settings.load()
+    assert s.transcription_provider == "deepinfra"
+    assert s.deepinfra_api_key == "di-test"
+
+
+def test_transcription_env_overrides_wizard_choice(isolated_env, monkeypatch):
+    _local_openai(isolated_env, monkeypatch, transcription_provider="local")
+    monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "DeepInfra")
+    monkeypatch.setenv("DEEPINFRA_API_KEY", "di-test")
+    assert Settings.load().transcription_provider == "deepinfra"
+
+
+def test_unknown_transcription_provider_is_rejected(isolated_env, monkeypatch):
+    _local_openai(isolated_env, monkeypatch)
+    monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "whisperx")
+    with pytest.raises(RuntimeError, match="transcription_provider"):
+        Settings.load()

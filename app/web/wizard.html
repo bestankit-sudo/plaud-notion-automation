@@ -38,7 +38,7 @@
 
       <fieldset>
         <legend>Which AI writes the summaries?</legend>
-        <small class="hint">Transcription runs <strong>free on your Mac</strong> (local Whisper). The AI here only writes the summaries — title, overview, sections, and action items — from the transcript text.</small>
+        <small class="hint">The AI here only writes the summaries — title, overview, sections, and action items — from the transcript text. Transcription is set separately below.</small>
         <div id="models" class="models"></div>
         <small class="hint cost-note">Estimated cost for <strong>100 meetings' summaries</strong> (you pay your AI provider directly). The range spans a short ~20-min English meeting to a long ~70-min or non-English one; the number of speakers barely changes it.</small>
         <label id="provider-key-label">Provider API key
@@ -49,9 +49,21 @@
       </fieldset>
 
       <fieldset>
-        <legend>Which model transcribes the audio?</legend>
-        <small class="hint">Runs <strong>free on your Mac</strong> — audio never leaves the device. Pick speed or accuracy; the model downloads once on first use.</small>
-        <div id="whisper-models" class="models"></div>
+        <legend>Where should the audio be transcribed?</legend>
+        <small class="hint">Both options run the same Whisper large-v3 model.</small>
+        <label><input type="radio" name="transcription_provider" value="local" checked /> On this Mac — <strong>free</strong>, audio never leaves the device</label>
+        <label><input type="radio" name="transcription_provider" value="deepinfra" /> DeepInfra (cloud) — about 3¢ per hour of audio</label>
+        <div id="local-transcription-fields">
+          <small class="hint">Uses the Mac's GPU and a few GB of memory while a meeting transcribes; a long meeting can take over an hour. The model downloads once on first use.</small>
+          <div id="whisper-models" class="models"></div>
+        </div>
+        <div id="deepinfra-fields" hidden>
+          <small class="hint">The Mac does no transcription work and a long meeting takes minutes. Each recording's audio is uploaded to DeepInfra, which says it does not store or train on it. Roughly $1–$3 per 100 meetings (20 to 70 minutes each).</small>
+          <label>DeepInfra API key <input type="password" name="DEEPINFRA_API_KEY" autocomplete="off" /></label>
+          <small class="hint">Create a key under <a class="help-link" href="https://deepinfra.com/dash/api_keys" target="_blank" rel="noopener">API keys ↗</a> and add billing credit to your DeepInfra account.</small>
+          <button type="button" class="test-btn" data-test="deepinfra">Test key</button>
+          <span class="test-status" data-status="deepinfra"></span>
+        </div>
       </fieldset>
 
       <fieldset>

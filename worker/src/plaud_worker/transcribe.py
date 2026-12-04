@@ -1,6 +1,8 @@
-"""Local transcription via MLX Whisper (Apple GPU). No network, no egress.
+"""Transcription: Whisper large-v3, run locally (MLX, Apple GPU) or on DeepInfra.
 
 Produces time-stamped segments that the diarization stage aligns speakers to.
+Which engine runs is the transcription_provider setting (see build_engine):
+"local" keeps the audio on the Mac; "deepinfra" uploads it (deepinfra.py).
 """
 
 from __future__ import annotations
@@ -11,6 +13,47 @@ from pathlib import Path
 
 # Full large-v3 — best accuracy (especially non-English); ~3GB on first download.
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-mlx"
+
+# Anti-hallucination: stop repetition cascades on noisy audio and don't let a
+# bad chunk poison later ones. deepinfra.py applies the same thresholds to the
+# scores DeepInfra returns.
+_DECODE_OPTS = dict(
+    condition_on_previous_text=False,
+    compression_ratio_threshold=2.4,
+    no_speech_threshold=0.6,
+)
+
+
+class LocalWhisper:
+    """MLX Whisper on the Apple GPU. `run()` takes a file path or a 16 kHz
+    mono sample array and returns mlx_whisper's result dict."""
+
+    name = "local"
+    concurrency = 1  # one decode at a time on the GPU
+
+    def __init__(self, model: str = DEFAULT_MODEL):
+        self.model = model
+
+    def run(self, audio, language: str | None = None) -> dict:
+        import mlx_whisper
+
+        return mlx_whisper.transcribe(
+            audio, path_or_hf_repo=self.model,
+            language=language,  # None = auto-detect
+            **_DECODE_OPTS,
+        )
+
+    def map(self, clips: list, language: str | None = None) -> list[dict]:
+        return [self.run(c, language=language) for c in clips]
+
+
+def build_engine(settings):
+    """The Whisper engine settings.transcription_provider names."""
+    if getattr(settings, "transcription_provider", "local") == "deepinfra":
+        from .deepinfra import DeepInfraWhisper
+
+        return DeepInfraWhisper(settings.deepinfra_api_key)
+    return LocalWhisper(getattr(settings, "whisper_model", "") or DEFAULT_MODEL)
 
 
 @dataclass
@@ -33,19 +76,12 @@ def transcribe(
     model: str = DEFAULT_MODEL,
     language: str | None = None,
     use_vad: bool = True,
+    engine=None,
 ) -> Transcript:
-    import mlx_whisper
-
-    result = mlx_whisper.transcribe(
-        audio_path,
-        path_or_hf_repo=model,
-        language=language,  # None = auto-detect per recording
-        # Anti-hallucination: stop repetition cascades on noisy audio and don't
-        # let a bad chunk poison later ones.
-        condition_on_previous_text=False,
-        compression_ratio_threshold=2.4,
-        no_speech_threshold=0.6,
-    )
+    """`engine` is a LocalWhisper or DeepInfraWhisper (build_engine); without
+    one, `model` runs locally."""
+    engine = engine or LocalWhisper(model)
+    result = engine.run(audio_path, language=language)  # language None = auto-detect
     segments = [
         Segment(start=float(s["start"]), end=float(s["end"]), text=s["text"].strip())
         for s in result.get("segments", [])
@@ -68,9 +104,9 @@ def transcribe(
 
 
 def transcribe_cached(audio_path: str, *, cache_path: Path, **kwargs) -> Transcript:
-    """transcribe() with an on-disk cache. MLX Whisper is the slow stage, and the
-    transcript never changes for a given recording — so cache it once and let
-    speaker re-identification / re-rendering reuse it for free."""
+    """transcribe() with an on-disk cache. Whisper is the slow (or paid) stage,
+    and the transcript never changes for a given recording — so cache it once
+    and let speaker re-identification / re-rendering reuse it for free."""
     if cache_path.exists():
         d = json.loads(cache_path.read_text())
         return Transcript(

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .appconfig import AppConfig
+from .appconfig import TRANSCRIPTION_PROVIDERS, AppConfig
 
 SHARED_SECRETS = Path(
     os.getenv("PLAUD_SECRETS_FILE", str(Path.home() / ".config/env-variables/secrets.env"))
@@ -55,6 +55,10 @@ class Settings:
     # Local Whisper model (MLX repo id). "" = use the worker default (transcribe.DEFAULT_MODEL).
     whisper_model: str = ""
     speaker_naming_enabled: bool = True
+    # "local" (MLX Whisper on this Mac) or "deepinfra" (uploads the audio).
+    transcription_provider: str = "local"
+    # DeepInfra key — used only when transcription_provider == "deepinfra".
+    deepinfra_api_key: str | None = None
 
     def skip_recordings(self) -> set[str]:
         """Recording ids to never process (state/skip_recordings.txt, one per
@@ -106,6 +110,19 @@ class Settings:
         if app.summarizer_provider == "anthropic" and not anthropic_key:
             raise RuntimeError("summarizer_provider=anthropic requires ANTHROPIC_API_KEY")
 
+        # TRANSCRIPTION_PROVIDER (worker/.env) overrides the wizard's choice.
+        transcription = (
+            os.getenv("TRANSCRIPTION_PROVIDER") or app.transcription_provider or "local"
+        ).strip().lower()
+        if transcription not in TRANSCRIPTION_PROVIDERS:
+            raise RuntimeError(
+                f"transcription_provider must be one of {sorted(TRANSCRIPTION_PROVIDERS)}, "
+                f"got {transcription!r}"
+            )
+        deepinfra_key = os.getenv("DEEPINFRA_API_KEY")
+        if transcription == "deepinfra" and not deepinfra_key:
+            raise RuntimeError("transcription_provider=deepinfra requires DEEPINFRA_API_KEY")
+
         return cls(
             notion_token=notion_token,
             notion_parent_page_id=parent,
@@ -120,4 +137,6 @@ class Settings:
             summarizer_model=app.summarizer_model,
             whisper_model=app.whisper_model,
             speaker_naming_enabled=app.speaker_naming_enabled,
+            transcription_provider=transcription,
+            deepinfra_api_key=deepinfra_key,
         )

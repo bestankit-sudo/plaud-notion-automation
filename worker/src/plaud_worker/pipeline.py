@@ -31,10 +31,11 @@ def _labelled_transcript(audio_path: str, rid: str, diar, settings) -> list:
 
     from .models import TranscriptTurn
     from . import multilang
-    from .transcribe import DEFAULT_MODEL
+    from .transcribe import build_engine
+    from .wav_io import decode_16k
 
-    # Configured Whisper model (setup wizard), falling back to the worker default.
-    whisper_model = settings.whisper_model or DEFAULT_MODEL
+    # Local MLX Whisper or DeepInfra, per settings.transcription_provider.
+    engine = build_engine(settings)
 
     ml_dir = settings.state_dir / "transcripts_ml"
     ml_cache = ml_dir / f"{rid}.json"
@@ -42,31 +43,35 @@ def _labelled_transcript(audio_path: str, rid: str, diar, settings) -> list:
         data = _json.loads(ml_cache.read_text())
         return [TranscriptTurn(speaker=t["speaker"], text=t["text"]) for t in data]
 
+    # The language plan: per-block or single pass, and the single pass's
+    # language (voted on by clips across the meeting, not just its opening).
     flag_path = settings.state_dir / "ml_flag" / f"{rid}.json"
+    tr_cache = settings.state_dir / "transcripts" / f"{rid}.json"
     blocks = multilang.merge_blocks(diar.turns)
-    if flag_path.exists():
-        flag = _json.loads(flag_path.read_text())
-        is_ml, secondary = flag["multilingual"], flag.get("secondary")
-    else:
-        from mlx_whisper.audio import load_audio
-
-        audio = load_audio(audio_path)
-        is_ml, secondary = multilang.detect(audio, blocks, model=whisper_model)
+    flag = _json.loads(flag_path.read_text()) if flag_path.exists() else None
+    if flag is not None and not flag["multilingual"] and "language" not in flag \
+            and not tr_cache.exists():
+        flag = None  # written before the language vote, and still untranscribed
+    if flag is None:
+        audio = decode_16k(audio_path)
+        plan = multilang.plan_languages(audio, blocks, engine=engine)
+        flag = {"multilingual": plan.per_block, "secondary": plan.secondary,
+                "language": plan.language, "opening": plan.opening, "votes": plan.votes}
         flag_path.parent.mkdir(parents=True, exist_ok=True)
-        flag_path.write_text(_json.dumps({"multilingual": is_ml, "secondary": secondary}))
+        flag_path.write_text(_json.dumps(flag))
+    is_ml, secondary = flag["multilingual"], flag.get("secondary")
 
     if not is_ml:
         tr = transcribe_cached(
             audio_path,
-            cache_path=settings.state_dir / "transcripts" / f"{rid}.json",
-            model=whisper_model,
+            cache_path=tr_cache,
+            engine=engine,
+            language=flag.get("language"),
         )
         return label_segments(tr.segments, diar.turns)
 
-    from mlx_whisper.audio import load_audio
-
-    audio = load_audio(audio_path)
-    turns = multilang.transcribe_blocks(audio, blocks, secondary=secondary, model=whisper_model)
+    audio = decode_16k(audio_path)
+    turns = multilang.transcribe_blocks(audio, blocks, secondary=secondary, engine=engine)
     ml_dir.mkdir(parents=True, exist_ok=True)
     ml_cache.write_text(_json.dumps([{"speaker": t.speaker, "text": t.text} for t in turns],
                                     ensure_ascii=False))

@@ -1,8 +1,9 @@
 """Provider/model catalog + per-100-meetings cost estimate shown in the setup wizard.
 
 The paid model ONLY writes the structured summary (title / overview / sections /
-action-items). Transcription is done locally and FREE by MLX Whisper, so this
-estimate is summary-only. Input ≈ the meeting transcript, output ≈ the summary;
+action-items). Transcription is priced separately: free on the Mac by default
+(MLX Whisper), or about 3 cents per hour of audio when DeepInfra is chosen in
+the wizard. This estimate is summary-only. Input ≈ the meeting transcript, output ≈ the summary;
 both scale with transcript length (meeting duration). Two profiles bracket the
 typical range — LOW ≈ a short (~20-min) English meeting; HIGH ≈ a long (~70-min),
 dense, or non-English meeting (non-Latin scripts tokenize to noticeably more).
@@ -67,7 +68,7 @@ def _per_100(in_per_1m: float, out_per_1m: float, profile: dict) -> float:
 
 
 def cost_for(in_per_1m: float, out_per_1m: float) -> dict:
-    """Estimated $ for 100 meetings' summaries (transcription is free/local).
+    """Estimated $ for 100 meetings' summaries (transcription not included).
     Returns a low–high range across the LOW and HIGH meeting profiles."""
     return {
         "per_100_low": _per_100(in_per_1m, out_per_1m, PROFILE_LOW),

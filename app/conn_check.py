@@ -37,3 +37,9 @@ def check_anthropic(key: str) -> dict:
 def check_hf(token: str) -> dict:
     return probe("GET", "https://huggingface.co/api/whoami-v2",
                  {"Authorization": f"Bearer {token}"})
+
+
+def check_deepinfra(key: str) -> dict:
+    # Account info: free, and 401 for a bad key (no audio is sent).
+    return probe("GET", "https://api.deepinfra.com/v1/me",
+                 {"Authorization": f"Bearer {key}"})

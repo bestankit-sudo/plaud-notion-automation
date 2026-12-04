@@ -37,3 +37,21 @@ def load_wav(path: str | Path) -> "tuple[torch.Tensor, int]":
         pcm = w.readframes(w.getnframes())
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
     return torch.from_numpy(samples).reshape(-1, channels).T.contiguous(), rate
+
+
+def decode_16k(path: str | Path):
+    """Decode any audio file to 16 kHz mono float32 samples in [-1, 1) -- the
+    array Whisper takes, cut into clips by multilang.py. Same ffmpeg command
+    and scaling as mlx_whisper's load_audio, but a NumPy array, so the cloud
+    engine never has to import MLX."""
+    import subprocess
+
+    import numpy as np
+
+    cmd = ["ffmpeg", "-nostdin", "-i", str(path), "-threads", "0", "-f", "s16le",
+           "-ac", "1", "-acodec", "pcm_s16le", "-ar", "16000", "-"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, check=True).stdout
+    except subprocess.CalledProcessError as e:
+        raise RuntimeError(f"Failed to decode {path}: {e.stderr.decode()[-500:]}") from e
+    return np.frombuffer(out, np.int16).astype(np.float32) / 32768.0

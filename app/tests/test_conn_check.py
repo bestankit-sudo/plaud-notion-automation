@@ -64,3 +64,10 @@ def test_check_notion_and_openai_and_hf_targets(monkeypatch):
     assert fake.last["headers"]["Notion-Version"] == "2022-06-28"
     cc.check_openai("sk"); assert fake.last["url"] == "https://api.openai.com/v1/models"
     cc.check_hf("hf"); assert fake.last["url"] == "https://huggingface.co/api/whoami-v2"
+
+
+def test_check_deepinfra_uses_account_endpoint_with_bearer(monkeypatch):
+    fake = _patch(monkeypatch); fake.status = 200
+    assert cc.check_deepinfra("di-1")["ok"] is True
+    assert fake.last["url"] == "https://api.deepinfra.com/v1/me"
+    assert fake.last["headers"]["Authorization"] == "Bearer di-1"

@@ -27,3 +27,16 @@ def test_each_service_endpoint_wired(client, monkeypatch):
                             lambda v: {"ok": True, "detail": "ok"})
         r = client.post(f"/api/setup/test/{svc}", json={field: "v"})
         assert r.status_code == 200 and r.json()["ok"] is True
+
+
+def test_deepinfra_endpoint_wired(client, monkeypatch):
+    seen = {}
+
+    def fake(key):
+        seen["key"] = key
+        return {"ok": True, "detail": "ok"}
+
+    monkeypatch.setattr(setup_api.conn_check, "check_deepinfra", fake)
+    r = client.post("/api/setup/test/deepinfra", json={"key": "di-v"})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert seen["key"] == "di-v"

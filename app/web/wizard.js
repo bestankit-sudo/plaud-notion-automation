@@ -11,6 +11,17 @@ form.destination.forEach((r) =>
   })
 );
 
+// Transcription: the local model list or the DeepInfra key, per the choice.
+const localTranscriptionFields = document.getElementById("local-transcription-fields");
+const deepinfraFields = document.getElementById("deepinfra-fields");
+form.transcription_provider.forEach((r) =>
+  r.addEventListener("change", () => {
+    const cloud = form.transcription_provider.value === "deepinfra";
+    deepinfraFields.hidden = !cloud;
+    localTranscriptionFields.hidden = cloud;
+  })
+);
+
 const PROVIDER_INFO = {
   anthropic: { label: "Claude (Anthropic)", keyUrl: "https://console.anthropic.com/settings/keys", keyHint: "Console → Settings → API Keys → Create Key." },
   openai: { label: "OpenAI", keyUrl: "https://platform.openai.com/api-keys", keyHint: "Create a new secret key." },
@@ -87,7 +98,7 @@ async function loadModels() {
     cost.className = "model-cost";
     const usd = (n) => (n >= 1 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
     cost.textContent = `${usd(m.cost.per_100_low)}–${usd(m.cost.per_100_high)} / 100 meetings`;
-    cost.title = "Estimated cost for 100 meetings' summaries (transcription is free). " +
+    cost.title = "Estimated cost for 100 meetings' summaries (transcription is separate). " +
       "Low = a short ~20-min English meeting; high = a long ~70-min or non-English one.";
     row.append(radio, name, cost);
     modelsEl.appendChild(row);
@@ -100,12 +111,14 @@ form.addEventListener("submit", async (e) => {
   err.textContent = "";
   if (!selectedModel) { err.textContent = "Pick a model."; return; }
   const destination = form.destination.value;
+  const transcription = form.transcription_provider.value;
 
   const cfg = {
     destination,
     summarizer_provider: selectedModel.provider,
     summarizer_model: selectedModel.model,
     whisper_model: selectedWhisper ? selectedWhisper.value : "",
+    transcription_provider: transcription,
     speaker_naming_enabled: form.speaker_naming_enabled.checked,
     notion_parent_page_id: destination === "notion" ? form.notion_parent_page_id.value : null,
   };
@@ -120,6 +133,9 @@ form.addEventListener("submit", async (e) => {
   }
   if (destination === "notion" && form.NOTION_TOKEN.value.trim()) {
     secrets["NOTION_TOKEN"] = form.NOTION_TOKEN.value.trim();
+  }
+  if (transcription === "deepinfra" && form.DEEPINFRA_API_KEY.value.trim()) {
+    secrets["DEEPINFRA_API_KEY"] = form.DEEPINFRA_API_KEY.value.trim();
   }
 
   try {
@@ -158,6 +174,8 @@ async function runTest(which) {
     endpoint = "hf"; payload = { token: form.HF_TOKEN.value.trim() };
   } else if (which === "notion") {
     endpoint = "notion"; payload = { token: form.NOTION_TOKEN.value.trim() };
+  } else if (which === "deepinfra") {
+    endpoint = "deepinfra"; payload = { key: form.DEEPINFRA_API_KEY.value.trim() };
   }
   setStatus(which, false, "testing…");
   try {
