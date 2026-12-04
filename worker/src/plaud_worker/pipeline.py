@@ -15,7 +15,7 @@ from .ffmpeg_bin import ensure_ffmpeg
 from .identify import identify_speakers
 from .ledger import Ledger
 from .models import Attendee, Meeting
-from .naming import display_names
+from .naming import attendee_names, display_names
 from .plaud import PlaudClient
 from .summarizers import build_summarizer
 from .transcribe import transcribe_cached
@@ -151,7 +151,7 @@ def process_recording(
         turn.speaker = display.get(turn.speaker, turn.speaker)
     transcript_text = "\n".join(f"{t.speaker}: {t.text}" for t in labelled)
 
-    participants = sorted(set(display.values()))
+    participants = attendee_names(display)
     gen_title, overview, sections, actions = build_summarizer(settings).summarize(
         transcript_text,
         title=rec.get("title") or "Untitled",

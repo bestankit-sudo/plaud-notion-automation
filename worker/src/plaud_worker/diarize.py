@@ -131,11 +131,26 @@ def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
+# How far outside a speaker's turn a stray segment can sit and still be theirs.
+# Whisper's segment timestamps drift by about this much.
+NEAR_TURN_S = 1.0
+
+
+def _gap(a0: float, a1: float, b0: float, b1: float) -> float:
+    """Seconds between two intervals that don't overlap."""
+    return max(b0 - a1, a0 - b1)
+
+
 def label_segments(
     segments: list[Segment], turns: list[DiarTurn]
 ) -> list[TranscriptTurn]:
     """Assign each Whisper segment the max-overlap speaker, then coalesce
-    consecutive same-speaker segments into clean transcript turns."""
+    consecutive same-speaker segments into clean transcript turns.
+
+    A segment no turn overlaps but within NEAR_TURN_S of one (a trailing "Oh,"
+    or "Thanks.") goes to that nearest speaker. Further out it is speech the
+    diarizer missed, or a hallucination, and stays None ("Unclear" on the page,
+    never an attendee); guessing a name there would risk a wrong one."""
     out: list[TranscriptTurn] = []
     for seg in segments:
         best, best_ov = None, 0.0
@@ -143,7 +158,11 @@ def label_segments(
             ov = _overlap(seg.start, seg.end, t.start, t.end)
             if ov > best_ov:
                 best, best_ov = t.speaker, ov
-        speaker = best  # None if no overlap -> unknown
+        if best is None and turns:
+            near = min(turns, key=lambda t: _gap(seg.start, seg.end, t.start, t.end))
+            if _gap(seg.start, seg.end, near.start, near.end) <= NEAR_TURN_S:
+                best = near.speaker
+        speaker = best
         if out and out[-1].speaker == speaker:
             out[-1].text = f"{out[-1].text} {seg.text}".strip()
         else:

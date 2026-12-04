@@ -153,6 +153,7 @@ flowchart LR
 - A **persistent local voiceprint library** (SQLite) stores known people and names them across **in-person, phone, and call** recordings alike.
 - **Multi-prototype matching (precision-first):** each person keeps *every* enrolled raw sample as its own **prototype** (one per acoustic condition), plus a running-average centroid as fallback. A new voice scores against the **best-matching prototype**, not a washed-out average.
 - **Threshold = cosine ≥ 0.75**, calibrated by leave-one-out (0.55 admitted impostor matches; 0.75 cuts that sharply while genuine speakers still clear it). Below it, a voice stays an ephemeral **`Guest N`** rather than risk a wrong name — *we prefer more Guests over a mis-attribution.*
+- **Speech no speaker covers:** each transcript line goes to the speaker whose turn it overlaps most. A stray line just outside every turn (a trailing "Thanks." within 1 second) goes to the nearest speaker; anything further out is speech the diarizer missed, or a Whisper hallucination, and is shown as **`Unclear`**, which is never listed as an attendee. Before 2026-12-04 these lines became an extra `Guest N` who never really spoke.
 - **Name voices in the app:** the **Speaker Key** lets you hear a snippet and name a voice in one click. That enrolls it, so future meetings auto-label it; you can back-fill the past, **Undo**, or **rename across every meeting**. (CLI helpers in `worker/scripts/` do the same headlessly.)
 
 ---
