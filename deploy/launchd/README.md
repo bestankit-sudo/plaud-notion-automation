@@ -50,6 +50,12 @@ launchctl unload ~/Library/LaunchAgents/com.plaudautomation.plist
   unreachable, will try again next run` and exits. It is not a crash and does not
   alert — unless it happens three runs in a row, when Telegram gets one "can't
   reach Plaud" message. The next run that works resets the count.
+- **"Processed" note (off by default)**: put `PLAUD_NOTIFY_PROCESSED=1` in
+  `worker/.env` and each newly processed recording sends one Telegram line,
+  `✅ Plaud meeting processed: <title>` plus the link to its Notion page. This is
+  the only alert that sends a meeting title; the failure alerts send the
+  recording id and the error, nothing else. Re-publishes after a speaker rename
+  do not send it.
 - **ffmpeg** is checked before each recording. The worker prefers the
   self-contained build from the `imageio-ffmpeg` package (in
   `requirements-ml.txt`): it links only macOS system libraries, so nothing

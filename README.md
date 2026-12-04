@@ -128,6 +128,7 @@ The whole point: **sensitive data stays on the machine**, with narrow, deliberat
 | 📝 Transcript **text** | Your AI (OpenAI/Claude), for the summary | ✅ *The one egress for summaries* |
 | 📎 Recording **audio** | Notion (embedded, playable) | ✅ *Only if you choose the **Notion** destination* |
 | 🗂️ Keys, logs, processed-ledger | Local files | ❌ Never |
+| 🔔 Meeting **title** + page link | Your Telegram bot, as a "processed" note | ✅ *Only if you set `PLAUD_NOTIFY_PROCESSED=1`* (off by default) |
 
 - Choose the **Local** destination and **nothing but the transcript text** ever leaves (for the AI summary); the audio and everything else stay on `127.0.0.1`.
 - **Plaud is read-only to us** — the worker only lists recordings and downloads their audio; it never changes anything in your Plaud account.

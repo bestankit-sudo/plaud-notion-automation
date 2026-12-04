@@ -15,7 +15,13 @@ import sys
 import time
 
 from plaud_worker.config import Settings
-from plaud_worker.notify import clear_crash, notify_crash, notify_failures, notify_unreachable
+from plaud_worker.notify import (
+    clear_crash,
+    notify_crash,
+    notify_failures,
+    notify_processed,
+    notify_unreachable,
+)
 from plaud_worker.plaud import PlaudAuthError, PlaudUnavailable
 from plaud_worker.reconcile import reconcile
 from plaud_worker.relabel import drain_relabel_queue
@@ -90,6 +96,8 @@ def main() -> None:
         token=s.telegram_bot_token,
         chat_id=s.telegram_chat_id,
     )
+    # Opt-in: one line per newly processed recording (title + page link).
+    notify_processed(report, token=s.telegram_bot_token, chat_id=s.telegram_chat_id)
     clear_crash(state_dir=s.state_dir)
     if report.failed:
         sys.exit(1)

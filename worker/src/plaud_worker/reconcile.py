@@ -25,6 +25,10 @@ LIST_RETRY_WAITS_S = (20, 60)
 @dataclass
 class ReconcileReport:
     processed: list[str] = field(default_factory=list)
+    # (title, link) of each recording in `processed`, in the same order -- what
+    # the optional "processed" note says (notify.notify_processed). The link is
+    # None when the destination has no page to open.
+    processed_meetings: list[tuple[str, str | None]] = field(default_factory=list)
     skipped_done: list[str] = field(default_factory=list)
     skipped_short: list[str] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
@@ -97,11 +101,16 @@ def reconcile(
         count += 1
         try:
             on_event(f"processing {title[:60]}")
-            process_recording(
+            meeting = process_recording(
                 rid, settings, store=store, ledger=ledger,
                 parent_page_id=parent_page_id, write=True,
             )
             report.processed.append(rid)
+            # The summary's title once there is one, else the name Plaud lists.
+            report.processed_meetings.append(
+                (getattr(meeting, "title", None) or title,
+                 getattr(meeting, "source_url", None))
+            )
             on_event(f"  -> done: {title[:60]}")
         except Exception as e:  # noqa: BLE001 - record and continue
             ledger.upsert(rid, status="failed")

@@ -13,6 +13,11 @@ that later succeeds is cleared so it re-alerts if it breaks again.
 Egress note: this is a deliberate, minimal addition to the approved surface —
 only the recording id and a trimmed error string leave the machine (no audio,
 transcript, or speaker names). See the project's egress rules.
+
+One opt-in widens that: with ``PLAUD_NOTIFY_PROCESSED=1`` in worker/.env each
+newly processed recording also sends its title and the link to its page (see
+``notify_processed``). It is off unless you turn it on, because a meeting title
+is content, and the failure alerts above carry none.
 """
 
 from __future__ import annotations
@@ -102,6 +107,28 @@ def notify_failures(
         alerted_path.write_text(json.dumps(alerted))
     except Exception:  # noqa: BLE001 - best-effort
         pass
+
+
+_ON = {"1", "true", "yes", "on"}
+
+
+def notify_processed(report, *, token: str | None, chat_id: str | None) -> None:
+    """Say that a recording was processed: its title and the link to its page.
+
+    Opt-in (``PLAUD_NOTIFY_PROCESSED=1`` in worker/.env), since this is the one
+    alert that carries a meeting title off the machine. One short message per
+    recording, sent after the run. A recording is processed once, so there is
+    nothing to dedupe; a send that fails is simply lost -- the page is in the
+    destination either way, and a success note is not worth a retry queue.
+    Re-publishes after a speaker rename never come through here.
+    """
+    if os.getenv("PLAUD_NOTIFY_PROCESSED", "").strip().lower() not in _ON:
+        return
+    for title, url in getattr(report, "processed_meetings", []):
+        text = f"✅ Plaud meeting processed: {title[:200]}"
+        if url:
+            text += f"\n{url}"
+        send_telegram(text, token=token, chat_id=chat_id)
 
 
 _CRASH_KEY = "_run_crash"
