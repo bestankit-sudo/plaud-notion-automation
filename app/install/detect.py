@@ -36,11 +36,6 @@ def parse_brew_prefix(stdout: str) -> str | None:
     return first if first.startswith("/") else None
 
 
-def parse_docker_info(rc: int) -> str:
-    # `docker info` exits 0 only when the daemon is reachable.
-    return "running" if rc == 0 else "down"
-
-
 def ml_imports_ok(rc: int) -> bool:
     return rc == 0
 
@@ -87,8 +82,3 @@ def ml_installed(run: Run, repo_root: Path) -> bool:
         return False
     rc, _ = run([str(py), "-c", "import mlx_whisper, torch, pyannote.audio"])
     return ml_imports_ok(rc)
-
-
-def docker_running(run: Run) -> bool:
-    rc, _ = run(["docker", "info"])
-    return parse_docker_info(rc) == "running"

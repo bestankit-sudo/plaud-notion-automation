@@ -15,7 +15,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .appconfig import AppConfig
+from .appconfig import TRANSCRIPTION_PROVIDERS, AppConfig
 
 SHARED_SECRETS = Path(
     os.getenv("PLAUD_SECRETS_FILE", str(Path.home() / ".config/env-variables/secrets.env"))
@@ -31,17 +31,8 @@ def _load() -> None:
         load_dotenv(WORKER_ENV, override=True)
 
 
-def _require(name: str) -> str:
-    val = os.getenv(name)
-    if not val:
-        raise RuntimeError(f"Missing required env var: {name}")
-    return val
-
-
 @dataclass(frozen=True)
 class Settings:
-    riffado_base_url: str
-    riffado_api_key: str
     notion_token: str | None
     # Parent Notion page the worker writes meeting child-pages under (chosen in the
     # setup wizard; overridable via NOTION_PARENT_PAGE_ID / NOTION_TEST_PARENT_PAGE_ID).
@@ -50,10 +41,6 @@ class Settings:
     # HuggingFace token — used once to download the (gated) pyannote models;
     # diarization/embedding then run fully locally.
     hf_token: str | None
-    # Riffado admin login — only needed to TRIGGER a sync headlessly
-    # (POST /api/plaud/sync is session-authed). Reconcile works without it.
-    riffado_admin_email: str | None
-    riffado_admin_password: str | None
     # Telegram bot creds for failure alerts (optional — alerts no-op if unset).
     telegram_bot_token: str | None
     telegram_chat_id: str | None
@@ -68,6 +55,10 @@ class Settings:
     # Local Whisper model (MLX repo id). "" = use the worker default (transcribe.DEFAULT_MODEL).
     whisper_model: str = ""
     speaker_naming_enabled: bool = True
+    # "local" (MLX Whisper on this Mac) or "deepinfra" (uploads the audio).
+    transcription_provider: str = "local"
+    # DeepInfra key — used only when transcription_provider == "deepinfra".
+    deepinfra_api_key: str | None = None
 
     def skip_recordings(self) -> set[str]:
         """Recording ids to never process (state/skip_recordings.txt, one per
@@ -91,7 +82,8 @@ class Settings:
         state_dir.mkdir(parents=True, exist_ok=True)
         app = AppConfig.load(state_dir)
 
-        notion_token = os.getenv("NOTION_TOKEN")
+        # meetings-only integration ("Ankit_Meetings") first, the full one as fallback
+        notion_token = os.getenv("NOTION_TOKEN_MEETINGS") or os.getenv("NOTION_TOKEN")
         parent = (
             os.getenv("NOTION_TEST_PARENT_PAGE_ID")
             or os.getenv("NOTION_PARENT_PAGE_ID")
@@ -101,7 +93,7 @@ class Settings:
         if app.destination == "notion":
             if not notion_token:
                 raise RuntimeError(
-                    "destination=notion requires NOTION_TOKEN in worker/.env"
+                    "destination=notion requires NOTION_TOKEN_MEETINGS (or NOTION_TOKEN) in worker/.env"
                 )
             if not parent:
                 raise RuntimeError(
@@ -118,15 +110,24 @@ class Settings:
         if app.summarizer_provider == "anthropic" and not anthropic_key:
             raise RuntimeError("summarizer_provider=anthropic requires ANTHROPIC_API_KEY")
 
+        # TRANSCRIPTION_PROVIDER (worker/.env) overrides the wizard's choice.
+        transcription = (
+            os.getenv("TRANSCRIPTION_PROVIDER") or app.transcription_provider or "local"
+        ).strip().lower()
+        if transcription not in TRANSCRIPTION_PROVIDERS:
+            raise RuntimeError(
+                f"transcription_provider must be one of {sorted(TRANSCRIPTION_PROVIDERS)}, "
+                f"got {transcription!r}"
+            )
+        deepinfra_key = os.getenv("DEEPINFRA_API_KEY")
+        if transcription == "deepinfra" and not deepinfra_key:
+            raise RuntimeError("transcription_provider=deepinfra requires DEEPINFRA_API_KEY")
+
         return cls(
-            riffado_base_url=_require("RIFFADO_BASE_URL").rstrip("/"),
-            riffado_api_key=_require("RIFFADO_API_KEY"),
             notion_token=notion_token,
             notion_parent_page_id=parent,
             openai_api_key=openai_key,
             hf_token=os.getenv("HF_TOKEN"),
-            riffado_admin_email=os.getenv("RIFFADO_ADMIN_EMAIL"),
-            riffado_admin_password=os.getenv("RIFFADO_ADMIN_PASSWORD"),
             telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN"),
             telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID"),
             state_dir=state_dir,
@@ -136,4 +137,6 @@ class Settings:
             summarizer_model=app.summarizer_model,
             whisper_model=app.whisper_model,
             speaker_naming_enabled=app.speaker_naming_enabled,
+            transcription_provider=transcription,
+            deepinfra_api_key=deepinfra_key,
         )

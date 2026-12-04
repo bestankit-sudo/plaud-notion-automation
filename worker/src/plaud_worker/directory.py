@@ -10,8 +10,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .config import Settings
+from .ledger import Ledger
 from .notion import NotionWriter, _bullet, _h3, _paragraph, _rich
-from .riffado import RiffadoClient
+from .plaud import PlaudClient
 from .voiceprints import VoiceprintStore
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -76,8 +77,11 @@ def build_and_upsert(settings: Settings) -> str:
         )
     id_file = settings.state_dir / "directory_page.txt"
     store = VoiceprintStore(settings.state_dir / "voiceprints.db")
-    with RiffadoClient(settings.riffado_base_url, settings.riffado_api_key) as r:
-        recs = {x["id"]: x for x in r.list_recordings()}
+    ledger = Ledger(settings.state_dir / "ledger.db")
+    with PlaudClient() as r:
+        # keyed like the diarization caches: by ledger key, not Plaud id
+        recs = {ledger.key_for(x["id"]): x for x in r.list_recordings()}
+    ledger.close()
     blocks = _blocks(settings, store, recs)
     store.close()
 

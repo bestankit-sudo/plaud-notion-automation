@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .models import TranscriptTurn
 from .transcribe import Segment
+from .wav_io import load_wav
 
 DIARIZATION_MODEL = "pyannote/speaker-diarization-3.1"
 
@@ -66,7 +67,10 @@ def diarize(
             "model terms are accepted on huggingface.co."
         )
 
-    wav = _to_wav(audio_path)
+    # Preloaded, not a path: given a path pyannote decodes it with torchcodec,
+    # which breaks whenever Homebrew's FFmpeg outruns it (see wav_io).
+    waveform, sample_rate = load_wav(_to_wav(audio_path))
+    audio = {"waveform": waveform, "sample_rate": sample_rate}
 
     # Prefer Apple GPU; fall back to CPU if MPS chokes on an unsupported op.
     devices = [device_pref, "cpu"] if device_pref != "cpu" else ["cpu"]
@@ -75,7 +79,7 @@ def diarize(
         try:
             pipeline.to(torch.device(dev))
             kw = {"num_speakers": num_speakers} if num_speakers else {}
-            result = pipeline(wav, **kw)
+            result = pipeline(audio, **kw)
             # pyannote 4.x returns DiarizeOutput; 3.x returns an Annotation.
             annotation = result
             if not hasattr(annotation, "itertracks"):
@@ -127,11 +131,26 @@ def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
+# How far outside a speaker's turn a stray segment can sit and still be theirs.
+# Whisper's segment timestamps drift by about this much.
+NEAR_TURN_S = 1.0
+
+
+def _gap(a0: float, a1: float, b0: float, b1: float) -> float:
+    """Seconds between two intervals that don't overlap."""
+    return max(b0 - a1, a0 - b1)
+
+
 def label_segments(
     segments: list[Segment], turns: list[DiarTurn]
 ) -> list[TranscriptTurn]:
     """Assign each Whisper segment the max-overlap speaker, then coalesce
-    consecutive same-speaker segments into clean transcript turns."""
+    consecutive same-speaker segments into clean transcript turns.
+
+    A segment no turn overlaps but within NEAR_TURN_S of one (a trailing "Oh,"
+    or "Thanks.") goes to that nearest speaker. Further out it is speech the
+    diarizer missed, or a hallucination, and stays None ("Unclear" on the page,
+    never an attendee); guessing a name there would risk a wrong one."""
     out: list[TranscriptTurn] = []
     for seg in segments:
         best, best_ov = None, 0.0
@@ -139,7 +158,11 @@ def label_segments(
             ov = _overlap(seg.start, seg.end, t.start, t.end)
             if ov > best_ov:
                 best, best_ov = t.speaker, ov
-        speaker = best  # None if no overlap -> unknown
+        if best is None and turns:
+            near = min(turns, key=lambda t: _gap(seg.start, seg.end, t.start, t.end))
+            if _gap(seg.start, seg.end, near.start, near.end) <= NEAR_TURN_S:
+                best = near.speaker
+        speaker = best
         if out and out[-1].speaker == speaker:
             out[-1].text = f"{out[-1].text} {seg.text}".strip()
         else:

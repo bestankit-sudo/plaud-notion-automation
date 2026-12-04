@@ -12,6 +12,10 @@ const STEP_INFO = {
     why: "Reads and clips the Plaud audio. Transcription can't run without it, and it cuts the short per-speaker clips you play in the Speaker Key.",
     how: ["Click Install — fetched automatically via Homebrew."],
   },
+  node: {
+    why: "Plaud's official connector is a small Node.js program (run with npx). The worker talks to it to list your recordings and download their audio straight from Plaud's cloud.",
+    how: ["Click Install — added automatically via Homebrew."],
+  },
   py312: {
     why: "The exact Python the worker and the on-device ML stack are built against. It must be 3.12 — newer 3.13 / 3.14 aren't supported by the ML libraries yet.",
     how: ["Click Install — added automatically via Homebrew."],
@@ -20,20 +24,12 @@ const STEP_INFO = {
     why: "What makes transcription and speaker recognition run on YOUR Mac: MLX Whisper (transcribes on the Apple GPU), pyannote (separates who-spoke-when), and the voiceprint embeddings. Because it's local, your audio and voiceprints never leave the machine — the whole point of the app.",
     how: ["Click Install. It builds a dedicated environment and downloads a few GB of models on the first run (one-time)."],
   },
-  docker: {
-    why: "Runs the self-hosted Riffado container — the piece that pulls your recordings off Plaud's cloud onto your Mac.",
-    how: ["Install Docker Desktop from the guide and start it.", "Click Re-check."],
-  },
-  riffado: {
-    why: "The local service that syncs recordings from your Plaud device so the worker can process them. Runs in Docker on 127.0.0.1.",
-    how: ["Click Generate secrets (creates its DB password + keys).", "Click Install to start the container."],
-  },
-  plaud_otp: {
-    why: "Links your Plaud account so Riffado can fetch your recordings. You paste Riffado's API key so the worker can talk to it.",
-    how: ["Open Riffado, log in, and connect your Plaud account.", "Copy its API key (op_…) into the Configure section below."],
+  plaud: {
+    why: "Lets the worker read your recordings from your Plaud account. The login stays on this Mac (~/.plaud) and lasts about a week between uses; if it lapses you get an alert, and clicking Connect again fixes it.",
+    how: ["Click Connect Plaud — a Plaud page opens in your browser.", "Click Authorize there, then come back."],
   },
   launchd: {
-    why: "Two background agents that keep things running without you: one checks Riffado every 30 minutes and auto-processes new recordings; the other keeps this dashboard always-on, so the URL works even when you haven't started it by hand.",
+    why: "Two background agents that keep things running without you: one checks Plaud every 30 minutes and auto-processes new recordings; the other keeps this dashboard always-on, so the URL works even when you haven't started it by hand.",
     how: ["Click Start background services — it registers both agents with macOS (launchd)."],
   },
 };
@@ -125,9 +121,6 @@ function renderStep(s, i) {
 
   if (s.kind === "guide") {
     actions.appendChild(button("Re-check", "step-btn", loadStatus));
-  } else if (s.id === "riffado") {
-    actions.appendChild(button("Generate secrets", "step-btn", () => genSecrets(detail)));
-    actions.appendChild(runButton(s, log, detail, badgeEl));
   } else if (s.id === "launchd") {
     const label = s.done ? "Reload background services" : "Start background services";
     actions.appendChild(button(label, "step-btn primary", (e) => loadAgents(detail, log, badgeEl, e.currentTarget)));
@@ -150,7 +143,8 @@ function button(text, cls, onClick) {
 }
 
 function runButton(s, log, detail, badgeEl) {
-  return button(s.done ? "Re-run" : "Install", "step-btn", (e) =>
+  const label = s.id === "plaud" ? (s.done ? "Re-check" : "Connect Plaud") : (s.done ? "Re-run" : "Install");
+  return button(label, "step-btn", (e) =>
     streamStep(s.id, e.currentTarget, log, detail, badgeEl)
   );
 }
@@ -189,7 +183,7 @@ function streamStep(id, btn, log, detail, badgeEl) {
   });
   src.addEventListener("done", (e) => {
     const d = JSON.parse(e.data);
-    finish(true, d.skipped ? "already done" : "installed ✓");
+    finish(true, d.skipped ? "already done" : (id === "plaud" ? "connected ✓" : "installed ✓"));
   });
   // Named "error" frames carry .data; EventSource also fires a dataless "error"
   // on connection close — ignore that one once we've finished.
@@ -201,21 +195,6 @@ function streamStep(id, btn, log, detail, badgeEl) {
       finish(false, "connection lost");
     }
   });
-}
-
-async function genSecrets(detail) {
-  detail.textContent = "generating…";
-  detail.className = "step-detail";
-  try {
-    const body = await (await fetch("/api/install/riffado/secrets", { method: "POST" })).json();
-    detail.textContent = body.written && body.written.length
-      ? `secrets written (${body.written.join(", ")})`
-      : "secrets already present";
-    detail.className = "step-detail ok";
-  } catch (e) {
-    detail.textContent = "failed to write secrets";
-    detail.className = "step-detail bad";
-  }
 }
 
 async function loadAgents(detail, log, badgeEl, btn) {

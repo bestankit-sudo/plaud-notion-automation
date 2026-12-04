@@ -19,7 +19,8 @@ from pathlib import Path
 from plaud_worker.config import Settings
 from plaud_worker.diarize import diarize
 from plaud_worker.identify import greedy_cluster
-from plaud_worker.riffado import RiffadoClient
+from plaud_worker.ledger import Ledger
+from plaud_worker.plaud import PlaudClient
 from plaud_worker.voiceprints import VoiceprintStore
 
 
@@ -38,8 +39,10 @@ def main() -> None:
     audio_dir.mkdir(parents=True, exist_ok=True)
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    with RiffadoClient(s.riffado_base_url, s.riffado_api_key) as r:
-        recs = list(r.list_recordings())
+    ledger = Ledger(s.state_dir / "ledger.db")
+    with PlaudClient() as r:
+        # by ledger key, so back-catalog meetings keep their Riffado-era id
+        recs = [dict(x, id=ledger.key_for(x["id"])) for x in r.list_recordings()]
         picked = [
             x for x in recs
             if args.min_dur <= (x.get("duration_ms") or 0) / 1000 <= args.max_dur
@@ -56,7 +59,7 @@ def main() -> None:
             else:
                 dest = audio_dir / f"{rid}.mp3"
                 if not dest.exists():
-                    r.download_audio(rid, str(dest))
+                    r.download_audio(ledger.source_id_for(rid), str(dest))
                 t0 = time.time()
                 emb = diarize(str(dest), s.hf_token).embeddings
                 cache.write_text(json.dumps(emb))
@@ -64,6 +67,7 @@ def main() -> None:
                       f"({len(emb)} speakers, {time.time()-t0:.0f}s)")
             for label, vec in emb.items():
                 items.append((rid, label, vec))
+    ledger.close()
 
     print(f"\ncollected {len(items)} speaker-embeddings from {len(picked)} recordings")
     clusters = greedy_cluster(items, threshold=args.threshold)

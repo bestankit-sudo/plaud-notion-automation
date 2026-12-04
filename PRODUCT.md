@@ -14,7 +14,7 @@ Context of use: a one-time **setup wizard** (install the local pipeline + config
 
 ## Product Purpose
 
-Turns Plaud voice recordings into structured meeting notes — in Notion or fully local — **entirely on the user's Mac**. Audio is transcribed (MLX Whisper on the Apple GPU), speakers are separated and recognized (pyannote + on-device voiceprints), and an LLM structures the notes. Success: a recipient can clone, run `./run`, and be processing notes with no friction; and the owner trusts that raw audio and biometric voiceprints never leave the machine.
+Turns Plaud voice recordings into structured meeting notes — in Notion or fully local — **entirely on the user's Mac** by default. Audio is transcribed (MLX Whisper on the Apple GPU, or optionally the same model on DeepInfra to keep the Mac free), speakers are separated and recognized (pyannote + on-device voiceprints), and an LLM structures the notes. Success: a recipient can clone, run `./run`, and be processing notes with no friction; and the owner trusts that biometric voiceprints never leave the machine, and that raw audio leaves only to a destination or transcription service they explicitly chose.
 
 ## Brand Personality
 

@@ -83,3 +83,32 @@ def test_secrets_rejects_newline_value(client, tmp_path):
     assert r.status_code == 400
     env = tmp_path / ".env"
     assert (not env.exists()) or "ANTHROPIC_API_KEY" not in env.read_text()
+
+
+_BASE_CFG = {"destination": "local", "summarizer_provider": "anthropic",
+             "summarizer_model": "claude-opus-4-8"}
+
+
+def test_transcription_provider_defaults_to_local(client):
+    assert client.post("/api/setup/config", json=_BASE_CFG).status_code == 200
+    assert client.get("/api/setup/status").json()["transcription_provider"] == "local"
+
+
+def test_transcription_provider_deepinfra_is_saved(client, tmp_path):
+    r = client.post("/api/setup/config", json={**_BASE_CFG, "transcription_provider": "deepinfra"})
+    assert r.status_code == 200
+    assert client.get("/api/setup/status").json()["transcription_provider"] == "deepinfra"
+    from plaud_worker.appconfig import AppConfig
+    assert AppConfig.load(tmp_path / "state").transcription_provider == "deepinfra"
+
+
+def test_unknown_transcription_provider_rejected(client, tmp_path):
+    r = client.post("/api/setup/config", json={**_BASE_CFG, "transcription_provider": "elsewhere"})
+    assert r.status_code == 400
+    assert not (tmp_path / "state" / "config.json").exists()
+
+
+def test_deepinfra_key_is_an_allowed_secret(client, tmp_path):
+    r = client.post("/api/setup/secrets", json={"values": {"DEEPINFRA_API_KEY": "di-test"}})
+    assert r.status_code == 200
+    assert "DEEPINFRA_API_KEY=di-test" in (tmp_path / ".env").read_text()

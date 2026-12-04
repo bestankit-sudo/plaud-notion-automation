@@ -12,19 +12,6 @@ def client(monkeypatch, tmp_path):
     return TestClient(app)
 
 
-def test_riffado_test_ok(client, monkeypatch):
-    captured = {}
-
-    def fake(base_url, api_key):
-        captured.update(base_url=base_url, api_key=api_key)
-        return {"ok": True, "detail": "ok"}
-
-    monkeypatch.setattr(setup_api.conn_check, "check_riffado", fake)
-    r = client.post("/api/setup/test/riffado", json={"base_url": "http://x", "api_key": "k"})
-    assert r.status_code == 200 and r.json()["ok"] is True
-    assert captured == {"base_url": "http://x", "api_key": "k"}
-
-
 def test_anthropic_test_failure_passthrough(client, monkeypatch):
     monkeypatch.setattr(setup_api.conn_check, "check_anthropic",
                         lambda key: {"ok": False, "detail": "authentication failed (check the key/token)"})
@@ -40,3 +27,16 @@ def test_each_service_endpoint_wired(client, monkeypatch):
                             lambda v: {"ok": True, "detail": "ok"})
         r = client.post(f"/api/setup/test/{svc}", json={field: "v"})
         assert r.status_code == 200 and r.json()["ok"] is True
+
+
+def test_deepinfra_endpoint_wired(client, monkeypatch):
+    seen = {}
+
+    def fake(key):
+        seen["key"] = key
+        return {"ok": True, "detail": "ok"}
+
+    monkeypatch.setattr(setup_api.conn_check, "check_deepinfra", fake)
+    r = client.post("/api/setup/test/deepinfra", json={"key": "di-v"})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert seen["key"] == "di-v"

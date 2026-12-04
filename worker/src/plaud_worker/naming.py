@@ -1,7 +1,7 @@
 """Pure speaker-naming helpers shared by the worker pipeline AND the credential-free
 viewer. Keep module-level imports heavy-dep-free (the imported modules below only pull
 stdlib+numpy at import time; torch/mlx are lazy inside their functions) so importing
-this never drags the ML/summarizer/riffado stack into the web app."""
+this never drags the ML/summarizer/Plaud stack into the web app."""
 
 from __future__ import annotations
 
@@ -14,21 +14,33 @@ from .transcribe import transcribe_cached
 from .voiceprints import VoiceprintStore
 
 
+UNCLEAR = "Unclear"
+
+
 def display_names(turns, id_map: dict[str, str | None]) -> dict[str, str]:
     """Anonymous label -> display name: an identified person, else an ephemeral
-    'Guest N' numbered by first appearance over `turns`."""
+    'Guest N' numbered by first appearance over `turns`. Speech with no diarized
+    speaker at all (label None, see label_segments) is 'Unclear'."""
     display: dict[str, str] = {}
     guest = 0
     for t in turns:
         if t.speaker in display:
             continue
         name = id_map.get(t.speaker)
-        if name:
+        if t.speaker is None:
+            display[None] = UNCLEAR
+        elif name:
             display[t.speaker] = name
         else:
             guest += 1
             display[t.speaker] = f"Guest {guest}"
     return display
+
+
+def attendee_names(display: dict) -> list[str]:
+    """The meeting's attendees: everyone with a display name except 'Unclear',
+    which marks unattributed speech, not a person."""
+    return sorted({n for n in display.values() if n != UNCLEAR})
 
 
 def load_diar(path: Path) -> DiarizationResult:

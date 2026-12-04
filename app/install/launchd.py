@@ -20,7 +20,13 @@ def _path_env(brew_prefix: str) -> str:
 def render_worker_plist(repo_root: Path, ml_python: Path, brew_prefix: str) -> str:
     plist = {
         "Label": WORKER_LABEL,
-        "ProgramArguments": [str(ml_python), "scripts/sync_and_reconcile.py"],
+        # launchd jobs don't hold off idle sleep, so a run on battery (1-min idle
+        # sleep) froze mid-transcription. caffeinate -i holds an assertion only
+        # while the run lives and passes its exit status through. It cannot stop
+        # lid-close sleep.
+        "ProgramArguments": [
+            "/usr/bin/caffeinate", "-i", str(ml_python), "scripts/sync_and_reconcile.py",
+        ],
         "WorkingDirectory": str(repo_root / "worker"),
         "EnvironmentVariables": {"PYTHONPATH": "src", "PATH": _path_env(brew_prefix)},
         "RunAtLoad": True,

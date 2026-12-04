@@ -7,3 +7,5 @@ mlx-whisper>=0.4         # Whisper on Apple MLX (GPU-accelerated on M-series)
 pyannote.audio>=3.1      # diarization + speaker embeddings (needs HF token)
 torch>=2.2               # pyannote backend (uses MPS on Apple Silicon)
 silero-vad>=5.0          # voice-activity detection (de-hallucinate noisy audio)
+imageio-ffmpeg>=0.8.1    # self-contained ffmpeg build; the worker prefers it to
+                         # Homebrew's, which a `brew upgrade` can leave unable to start

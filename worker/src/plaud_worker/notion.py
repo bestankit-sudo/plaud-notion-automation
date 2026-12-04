@@ -125,8 +125,6 @@ def build_blocks(meeting: Meeting, *, audio_file_upload_id: str | None = None) -
     if audio_file_upload_id:
         # playable recording embedded directly in the page (uploaded audio)
         blocks.append(_audio_block(audio_file_upload_id))
-    elif meeting.source_url:
-        blocks.append(_paragraph(_rich("View recording in Riffado", link=meeting.source_url)))
 
     if meeting.overview:
         blocks.append(_h3("Overview"))

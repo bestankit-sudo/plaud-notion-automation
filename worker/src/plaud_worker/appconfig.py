@@ -10,6 +10,9 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+# Where Whisper can run (AppConfig.transcription_provider).
+TRANSCRIPTION_PROVIDERS = ("local", "deepinfra")
+
 
 @dataclass(frozen=True)
 class AppConfig:
@@ -19,6 +22,9 @@ class AppConfig:
     summarizer_model: str = "gpt-5.5"
     # Local Whisper model (MLX repo id). "" = use the worker default (transcribe.DEFAULT_MODEL).
     whisper_model: str = ""
+    # Where Whisper runs: "local" (MLX on this Mac; audio stays here) or
+    # "deepinfra" (the same model on DeepInfra; the audio is uploaded there).
+    transcription_provider: str = "local"
     notion_parent_page_id: str | None = None
 
     @classmethod

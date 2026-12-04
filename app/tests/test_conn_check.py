@@ -50,13 +50,6 @@ def test_probe_network_error(monkeypatch):
     assert "boom" not in r["detail"]  # no exception message / secret leakage
 
 
-def test_check_riffado_builds_request(monkeypatch):
-    fake = _patch(monkeypatch); fake.status = 200
-    assert cc.check_riffado("http://127.0.0.1:3000/", "op_k")["ok"] is True
-    assert fake.last["url"] == "http://127.0.0.1:3000/api/v1/recordings"
-    assert fake.last["headers"]["Authorization"] == "Bearer op_k"
-
-
 def test_check_anthropic_uses_x_api_key(monkeypatch):
     fake = _patch(monkeypatch); fake.status = 200
     cc.check_anthropic("ak-1")
@@ -71,3 +64,10 @@ def test_check_notion_and_openai_and_hf_targets(monkeypatch):
     assert fake.last["headers"]["Notion-Version"] == "2022-06-28"
     cc.check_openai("sk"); assert fake.last["url"] == "https://api.openai.com/v1/models"
     cc.check_hf("hf"); assert fake.last["url"] == "https://huggingface.co/api/whoami-v2"
+
+
+def test_check_deepinfra_uses_account_endpoint_with_bearer(monkeypatch):
+    fake = _patch(monkeypatch); fake.status = 200
+    assert cc.check_deepinfra("di-1")["ok"] is True
+    assert fake.last["url"] == "https://api.deepinfra.com/v1/me"
+    assert fake.last["headers"]["Authorization"] == "Bearer di-1"

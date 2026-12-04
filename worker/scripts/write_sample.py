@@ -1,6 +1,6 @@
 """Render ONE sample meeting into the Circleback template on the TEST page.
 
-Uses real metadata (title / recorded_at / duration) from a Riffado recording,
+Uses real metadata (title / recorded_at / duration) from a Plaud recording,
 with stub AI content (overview / sections / action items / attendees / transcript)
 so we can eyeball template fidelity against the real Circleback notes — before
 the transcription + structuring stages exist.
@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from plaud_worker.config import Settings
 from plaud_worker.models import ActionItem, Attendee, Meeting, Section, TranscriptTurn
 from plaud_worker.notion import NotionWriter
-from plaud_worker.riffado import RiffadoClient
+from plaud_worker.plaud import PlaudClient
 
 
 def stub_content(m: Meeting) -> Meeting:
@@ -69,8 +69,8 @@ def stub_content(m: Meeting) -> Meeting:
 
 def main() -> None:
     s = Settings.load()
-    with RiffadoClient(s.riffado_base_url, s.riffado_api_key) as r:
-        rec = next(r.list_recordings(limit=1))
+    with PlaudClient() as r:
+        rec = next(r.list_recordings())
 
     recorded_at = datetime.fromisoformat(rec["recorded_at"].replace("Z", "+00:00"))
     meeting = Meeting(
@@ -78,7 +78,6 @@ def main() -> None:
         title=rec.get("title") or "Untitled recording",
         recorded_at=recorded_at.astimezone(timezone.utc),
         duration_ms=rec.get("duration_ms"),
-        source_url=f"{s.riffado_base_url}/recordings/{rec['id']}",
     )
     meeting = stub_content(meeting)
 

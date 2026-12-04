@@ -11,11 +11,12 @@ from datetime import datetime, timezone
 from .config import Settings
 from .destinations import build_destination
 from .diarize import diarize_cached, label_segments
+from .ffmpeg_bin import ensure_ffmpeg
 from .identify import identify_speakers
 from .ledger import Ledger
 from .models import Attendee, Meeting
-from .naming import display_names
-from .riffado import RiffadoClient
+from .naming import attendee_names, display_names
+from .plaud import PlaudClient
 from .summarizers import build_summarizer
 from .transcribe import transcribe_cached
 from .voiceprints import VoiceprintStore
@@ -30,10 +31,11 @@ def _labelled_transcript(audio_path: str, rid: str, diar, settings) -> list:
 
     from .models import TranscriptTurn
     from . import multilang
-    from .transcribe import DEFAULT_MODEL
+    from .transcribe import build_engine
+    from .wav_io import decode_16k
 
-    # Configured Whisper model (setup wizard), falling back to the worker default.
-    whisper_model = settings.whisper_model or DEFAULT_MODEL
+    # Local MLX Whisper or DeepInfra, per settings.transcription_provider.
+    engine = build_engine(settings)
 
     ml_dir = settings.state_dir / "transcripts_ml"
     ml_cache = ml_dir / f"{rid}.json"
@@ -41,31 +43,35 @@ def _labelled_transcript(audio_path: str, rid: str, diar, settings) -> list:
         data = _json.loads(ml_cache.read_text())
         return [TranscriptTurn(speaker=t["speaker"], text=t["text"]) for t in data]
 
+    # The language plan: per-block or single pass, and the single pass's
+    # language (voted on by clips across the meeting, not just its opening).
     flag_path = settings.state_dir / "ml_flag" / f"{rid}.json"
+    tr_cache = settings.state_dir / "transcripts" / f"{rid}.json"
     blocks = multilang.merge_blocks(diar.turns)
-    if flag_path.exists():
-        flag = _json.loads(flag_path.read_text())
-        is_ml, secondary = flag["multilingual"], flag.get("secondary")
-    else:
-        from mlx_whisper.audio import load_audio
-
-        audio = load_audio(audio_path)
-        is_ml, secondary = multilang.detect(audio, blocks, model=whisper_model)
+    flag = _json.loads(flag_path.read_text()) if flag_path.exists() else None
+    if flag is not None and not flag["multilingual"] and "language" not in flag \
+            and not tr_cache.exists():
+        flag = None  # written before the language vote, and still untranscribed
+    if flag is None:
+        audio = decode_16k(audio_path)
+        plan = multilang.plan_languages(audio, blocks, engine=engine)
+        flag = {"multilingual": plan.per_block, "secondary": plan.secondary,
+                "language": plan.language, "opening": plan.opening, "votes": plan.votes}
         flag_path.parent.mkdir(parents=True, exist_ok=True)
-        flag_path.write_text(_json.dumps({"multilingual": is_ml, "secondary": secondary}))
+        flag_path.write_text(_json.dumps(flag))
+    is_ml, secondary = flag["multilingual"], flag.get("secondary")
 
     if not is_ml:
         tr = transcribe_cached(
             audio_path,
-            cache_path=settings.state_dir / "transcripts" / f"{rid}.json",
-            model=whisper_model,
+            cache_path=tr_cache,
+            engine=engine,
+            language=flag.get("language"),
         )
         return label_segments(tr.segments, diar.turns)
 
-    from mlx_whisper.audio import load_audio
-
-    audio = load_audio(audio_path)
-    turns = multilang.transcribe_blocks(audio, blocks, secondary=secondary, model=whisper_model)
+    audio = decode_16k(audio_path)
+    turns = multilang.transcribe_blocks(audio, blocks, secondary=secondary, engine=engine)
     ml_dir.mkdir(parents=True, exist_ok=True)
     ml_cache.write_text(_json.dumps([{"speaker": t.speaker, "text": t.text} for t in turns],
                                     ensure_ascii=False))
@@ -104,15 +110,29 @@ def process_recording(
     ledger: Ledger,
     parent_page_id: str | None = None,
     write: bool = True,
+    recording: dict | None = None,
 ) -> Meeting:
-    with RiffadoClient(settings.riffado_base_url, settings.riffado_api_key) as r:
-        rec = r.get_recording(rid)
-        audio_dir = settings.state_dir / "audio"
-        audio_dir.mkdir(parents=True, exist_ok=True)
-        dest = audio_dir / f"{rid}.mp3"
-        if not dest.exists():
-            r.download_audio(rid, str(dest))
+    """`recording` stands in for Plaud's metadata (title, recorded_at,
+    duration_ms). scripts/process_combined.py passes it, with the joined audio
+    already at state/audio/<rid>.mp3, when one meeting was split across
+    several Plaud recordings."""
+    # `rid` is the ledger key; for the Riffado-era back catalog Plaud knows the
+    # recording by a different id (see Ledger.source_ids).
+    source_id = ledger.source_id_for(rid)
+    audio_dir = settings.state_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    dest = audio_dir / f"{rid}.mp3"
+    if recording is not None and dest.exists():
+        rec = recording
+    else:
+        with PlaudClient() as r:
+            rec = recording or r.get_recording(source_id)
+            if not dest.exists():
+                r.download_audio(source_id, str(dest))
 
+    # Everything from here decodes by shelling out to `ffmpeg`; make sure the
+    # one PATH names still starts (a brew upgrade can break it between runs).
+    ensure_ffmpeg(settings.state_dir)
     diar = diarize_cached(
         str(dest), settings.hf_token, cache_path=settings.state_dir / "diar_full" / f"{rid}.json"
     )
@@ -131,7 +151,7 @@ def process_recording(
         turn.speaker = display.get(turn.speaker, turn.speaker)
     transcript_text = "\n".join(f"{t.speaker}: {t.text}" for t in labelled)
 
-    participants = sorted(set(display.values()))
+    participants = attendee_names(display)
     gen_title, overview, sections, actions = build_summarizer(settings).summarize(
         transcript_text,
         title=rec.get("title") or "Untitled",
@@ -144,7 +164,6 @@ def process_recording(
         title=gen_title or rec.get("title") or "Untitled recording",
         recorded_at=recorded_at.astimezone(timezone.utc),
         duration_ms=rec.get("duration_ms"),
-        source_url=f"{settings.riffado_base_url}/recordings/{rid}",
         audio_path=str(dest),
         overview=overview,
         sections=sections,

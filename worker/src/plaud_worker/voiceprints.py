@@ -108,29 +108,59 @@ class VoiceprintStore:
         self._conn.commit()
         self.recompute_centroid(name)
 
-    def match(self, embedding, *, threshold: float = 0.5) -> tuple[str | None, float]:
+    #: Minimum lead the winner must have over the runner-up name. See `match`.
+    DEFAULT_MARGIN = 0.03
+
+    def match(
+        self, embedding, *, threshold: float = 0.5, margin: float | None = None
+    ) -> tuple[str | None, float]:
         """Best-matching name above threshold, with its cosine score.
 
-        Scores against each *prototype* (raw sample) and keeps the best per name,
-        so a voice recorded in a different acoustic condition still matches its
-        closest enrolled sample rather than a washed-out average. Names with no
-        prototype rows (legacy enrollments) fall back to their centroid."""
+        Each name is scored as ``max(best prototype, centroid)``. Prototypes (raw
+        samples) catch a voice recorded in a different acoustic condition by
+        comparing it to the closest enrolled sample; the centroid catches the
+        opposite case, where averaging cancels condition-specific noise that is
+        present in *every* individual sample. This used to be prototypes-only,
+        with the centroid consulted solely for legacy names that had no prototype
+        rows — on 2026-10-07 that cost a real match: Sonia's best prototype scored
+        0.7411 against the 0.75 gate while her centroid scored 0.7939, so she was
+        published as "Guest 1".
+
+        Taking the max alone would trade that recall for a precision loss, which
+        the standing rule forbids (a borderline voice must become a Guest, never a
+        wrong name). Leave-one-out over the 52-prototype library showed it gains 4
+        correct matches at 0.75 but also admits one: a different Sonia sample
+        scores 0.7540 against *Neha Aggrawal*'s centroid while Sonia's own basis
+        reaches only 0.7411. So the winner must additionally lead the runner-up
+        name by `margin`. On that library the single false accept leads by 0.0129
+        and the thinnest genuine match by 0.0340, so any margin in between
+        separates them; 0.03 is chosen near the top of that band because the
+        failure it guards against (a wrong name) is worse than the one it causes
+        (a Guest). Net at 0.75: 31 -> 35 correct, 0 false accepts either way, and
+        no match that the old rule accepted is lost.
+
+        That band rests on one discriminating sample, so re-run the sweep as the
+        library grows. `margin=0.0` restores a pure threshold test.
+
+        Returns ``(None, best_score)`` when nothing qualifies — the score is still
+        reported so callers can show how close a Guest came.
+        """
+        if margin is None:
+            margin = self.DEFAULT_MARGIN
         q = _norm(embedding)
         best: dict[str, float] = {}
-        for row in self._conn.execute("SELECT name, embedding FROM prototypes"):
-            score = float(np.dot(q, np.frombuffer(row["embedding"], dtype=np.float32)))
-            if score > best.get(row["name"], -1.0):
-                best[row["name"]] = score
-        for row in self._conn.execute("SELECT name, embedding FROM voiceprints"):
-            if row["name"] in best:
-                continue  # prototypes win when present
-            best[row["name"]] = float(np.dot(q, np.frombuffer(row["embedding"], dtype=np.float32)))
+        for table in ("prototypes", "voiceprints"):
+            for row in self._conn.execute(f"SELECT name, embedding FROM {table}"):
+                score = float(np.dot(q, np.frombuffer(row["embedding"], dtype=np.float32)))
+                if score > best.get(row["name"], -1.0):
+                    best[row["name"]] = score
 
-        best_name, best_score = None, -1.0
-        for name, score in best.items():
-            if score > best_score:
-                best_name, best_score = name, score
-        if best_score >= threshold:
+        ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
+        if not ranked:
+            return None, -1.0
+        best_name, best_score = ranked[0]
+        runner_up = ranked[1][1] if len(ranked) > 1 else -1.0
+        if best_score >= threshold and (best_score - runner_up) >= margin:
             return best_name, best_score
         return None, best_score
 

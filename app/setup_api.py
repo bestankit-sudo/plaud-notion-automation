@@ -9,14 +9,13 @@ from pydantic import BaseModel
 
 from app import conn_check, envfile, paths
 from app.models_catalog import catalog_with_costs, whisper_models
-from plaud_worker.appconfig import AppConfig
+from plaud_worker.appconfig import TRANSCRIPTION_PROVIDERS, AppConfig
 
 router = APIRouter(prefix="/api/setup")
 
 _ALLOWED_SECRETS = {
     "NOTION_TOKEN", "OPENAI_API_KEY", "OPENAI_API_KEY_PERSONAL", "ANTHROPIC_API_KEY",
-    "HF_TOKEN", "RIFFADO_BASE_URL", "RIFFADO_API_KEY",
-    "RIFFADO_ADMIN_EMAIL", "RIFFADO_ADMIN_PASSWORD",
+    "HF_TOKEN", "DEEPINFRA_API_KEY",
 }
 
 
@@ -30,6 +29,7 @@ def status() -> dict:
         "summarizer_provider": cfg.summarizer_provider,
         "summarizer_model": cfg.summarizer_model,
         "whisper_model": cfg.whisper_model,
+        "transcription_provider": cfg.transcription_provider,
     }
 
 
@@ -43,18 +43,25 @@ class ConfigIn(BaseModel):
     summarizer_provider: str
     summarizer_model: str
     whisper_model: str = ""
+    transcription_provider: str = "local"
     speaker_naming_enabled: bool = True
     notion_parent_page_id: str | None = None
 
 
 @router.post("/config")
 def write_config(body: ConfigIn) -> dict:
+    if body.transcription_provider not in TRANSCRIPTION_PROVIDERS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"transcription_provider must be one of {list(TRANSCRIPTION_PROVIDERS)}",
+        )
     AppConfig(
         destination=body.destination,
         speaker_naming_enabled=body.speaker_naming_enabled,
         summarizer_provider=body.summarizer_provider,
         summarizer_model=body.summarizer_model,
         whisper_model=body.whisper_model,
+        transcription_provider=body.transcription_provider,
         notion_parent_page_id=body.notion_parent_page_id,
     ).save(paths.state_dir())
     return {"ok": True}
@@ -73,16 +80,6 @@ def write_secrets(body: SecretsIn) -> dict:
         raise HTTPException(status_code=400, detail="secret values must not contain newlines")
     envfile.upsert(paths.worker_env(), body.values)
     return {"ok": True, "written": sorted(body.values)}
-
-
-class RiffadoTestIn(BaseModel):
-    base_url: str
-    api_key: str
-
-
-@router.post("/test/riffado")
-def test_riffado(body: RiffadoTestIn) -> dict:
-    return conn_check.check_riffado(body.base_url, body.api_key)
 
 
 class TokenIn(BaseModel):
@@ -111,3 +108,8 @@ def test_anthropic(body: KeyIn) -> dict:
 @router.post("/test/hf")
 def test_hf(body: TokenIn) -> dict:
     return conn_check.check_hf(body.token)
+
+
+@router.post("/test/deepinfra")
+def test_deepinfra(body: KeyIn) -> dict:
+    return conn_check.check_deepinfra(body.key)

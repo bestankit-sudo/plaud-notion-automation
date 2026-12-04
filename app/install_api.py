@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
-from app.install import detect, launchd, orchestrate, riffado
+from app.install import detect, launchd, orchestrate
 from app.install import status as status_mod
 from app.install.runner import RealRunner
 from app.install.steps import STEPS_BY_ID
@@ -32,10 +32,6 @@ _SENTINEL = object()
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[1]
-
-
-def _riffado_env(repo_root: Path) -> Path:
-    return Path(os.getenv("RIFFADO_ENV_FILE", str(repo_root / "deploy" / "riffado" / ".env")))
 
 
 def _launch_agents_dir() -> Path:
@@ -88,12 +84,6 @@ def stream(step_id: str) -> StreamingResponse:
             yield item
 
     return StreamingResponse(gen(), media_type="text/event-stream")
-
-
-@router.post("/riffado/secrets")
-def riffado_secrets() -> dict:
-    written = riffado.write_env_idempotent(_riffado_env(_repo_root()), riffado.gen_secrets())
-    return {"ok": True, "written": written}
 
 
 @router.get("/launchd")
