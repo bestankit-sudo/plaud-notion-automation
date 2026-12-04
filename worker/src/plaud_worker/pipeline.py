@@ -105,17 +105,25 @@ def process_recording(
     ledger: Ledger,
     parent_page_id: str | None = None,
     write: bool = True,
+    recording: dict | None = None,
 ) -> Meeting:
+    """`recording` stands in for Plaud's metadata (title, recorded_at,
+    duration_ms). scripts/process_combined.py passes it, with the joined audio
+    already at state/audio/<rid>.mp3, when one meeting was split across
+    several Plaud recordings."""
     # `rid` is the ledger key; for the Riffado-era back catalog Plaud knows the
     # recording by a different id (see Ledger.source_ids).
     source_id = ledger.source_id_for(rid)
-    with PlaudClient() as r:
-        rec = r.get_recording(source_id)
-        audio_dir = settings.state_dir / "audio"
-        audio_dir.mkdir(parents=True, exist_ok=True)
-        dest = audio_dir / f"{rid}.mp3"
-        if not dest.exists():
-            r.download_audio(source_id, str(dest))
+    audio_dir = settings.state_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    dest = audio_dir / f"{rid}.mp3"
+    if recording is not None and dest.exists():
+        rec = recording
+    else:
+        with PlaudClient() as r:
+            rec = recording or r.get_recording(source_id)
+            if not dest.exists():
+                r.download_audio(source_id, str(dest))
 
     # Everything from here decodes by shelling out to `ffmpeg`; make sure the
     # one PATH names still starts (a brew upgrade can break it between runs).
